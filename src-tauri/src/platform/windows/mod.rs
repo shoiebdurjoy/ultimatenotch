@@ -21,6 +21,7 @@ mod notifications;
 mod peeks;
 mod presence;
 mod process;
+mod recycle;
 mod share;
 mod sound;
 mod system_events;
@@ -61,6 +62,7 @@ pub use presence::{
     system_disk_free, window_titles,
 };
 pub use process::{lower_thread_priority, start_in_terminal, wait_for_process_exit};
+pub use recycle::{empty_recycle_bin, recycle_bin_size};
 pub use share::share_files;
 pub use sound::play_system_sound;
 pub use system_events::start_system_watch;

@@ -11,8 +11,10 @@
 //! sleeps until the next one, at most `TICK`). Keep awake has its own tiny
 //! thread (`awake`), and the network is watched through Windows' events.
 
+pub mod activity;
 pub mod awake;
 pub mod claude_usage;
+pub mod cleaner;
 mod health;
 pub mod history;
 mod moments;
@@ -61,6 +63,16 @@ fn distraction_in(words: &[String], app: &platform::ForegroundApp) -> Option<Str
         .find(|w| !w.is_empty() && (exe.contains(w.as_str()) || title.contains(w.as_str())))
 }
 
+/// The island's own program: clicking it is not a change of activity.
+fn is_own_exe(exe: &str) -> bool {
+    static OWN: LazyLock<Option<String>> = LazyLock::new(|| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_lowercase()))
+    });
+    OWN.as_deref() == Some(exe.to_lowercase().as_str())
+}
+
 /// What the companion watches beyond breaks: the day's history and apps,
 /// its moments, distractions and the PC's health. One look per tick.
 #[derive(Default)]
@@ -93,6 +105,12 @@ impl Care {
         } else {
             None
         };
+        // What kind of app is in front, announced when it changes.
+        if let Some(f) = front.as_ref().filter(|f| !is_own_exe(&f.exe))
+            && let Some(activity) = activity::update(&f.exe)
+        {
+            let _ = app.emit(activity::ACTIVITY_EVENT, activity);
+        }
         let distraction = front
             .as_ref()
             .filter(|_| c.app_check)
@@ -476,6 +494,7 @@ pub fn start(app: &AppHandle) {
                         awake::set(&app, None, now_ms());
                     }
                     history::save(&app);
+                    activity::clear();
                     // Each moment stays said once a day, even across a toggle.
                     care = Care {
                         moments: std::mem::take(&mut care.moments),

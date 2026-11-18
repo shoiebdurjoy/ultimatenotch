@@ -204,9 +204,10 @@ mod tests {
     #[test]
     fn a_bigger_island_is_a_bigger_window_and_region() {
         assert_eq!(scaled_size(1.0), LOGICAL_SIZE);
-        let size = scaled_size(1.3);
-        assert!((size.0 - 884.0).abs() < 1e-9 && (size.1 - 494.0).abs() < 1e-9);
-        // At 150 % with a 1.3 zoom, the window's right edge (680 CSS px)
+        let zoom = crate::settings::IslandSize::Bigger.scale();
+        let size = scaled_size(zoom);
+        assert!((size.0 - 1020.0).abs() < 1e-9 && (size.1 - 570.0).abs() < 1e-9);
+        // At 150 % with the biggest zoom, the window's right edge (680 CSS px)
         // lands on the window's physical width: region and window agree.
         let monitor = PhysRect {
             x: 0,
@@ -222,7 +223,7 @@ mod tests {
                 width: LOGICAL_SIZE.0,
                 height: LOGICAL_SIZE.1,
             }],
-            1.5 * 1.3,
+            1.5 * zoom,
         );
         assert_eq!(
             (edge[0].width, edge[0].height),

@@ -255,3 +255,9 @@ pub fn start_in_terminal(
 }
 
 pub fn play_system_sound(_alias: &str) {}
+
+pub fn recycle_bin_size() -> Option<(u64, u64)> {
+    None
+}
+
+pub fn empty_recycle_bin() {}

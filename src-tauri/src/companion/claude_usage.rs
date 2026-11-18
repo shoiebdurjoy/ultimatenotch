@@ -312,6 +312,38 @@ fn calibrate(usage: &ClaudeUsage, reading: &Reading, saved: &mut Saved, now: u64
     changed
 }
 
+/// Tokens per percent from a share the user read in the Claude app: None
+/// when the share says too little (under `MIN_CALIBRATION_PCT`, over 100,
+/// not a number) or nothing was counted to divide.
+fn manual_ratio(tokens: u64, pct: Option<f64>) -> Option<f64> {
+    let pct = pct.filter(|p| p.is_finite() && (MIN_CALIBRATION_PCT..=100.0).contains(p))?;
+    (tokens > 0).then(|| tokens as f64 / pct)
+}
+
+/// Sets the ratios from the shares the user typed; true when one was set.
+/// A later fresh status line reading still wins, and recalibrates.
+fn calibrate_manually(
+    usage: &ClaudeUsage,
+    five_hour: Option<f64>,
+    week: Option<f64>,
+    saved: &mut Saved,
+) -> bool {
+    let mut changed = false;
+    for (ratio, new) in [
+        (
+            &mut saved.ratio_five_hour,
+            manual_ratio(usage.five_hour.tokens, five_hour),
+        ),
+        (&mut saved.ratio_week, manual_ratio(usage.week.tokens, week)),
+    ] {
+        if let Some(new) = new {
+            *ratio = Some(new);
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// The answers counted at the last scan, for the command.
 static ENTRIES: LazyLock<Mutex<Vec<Entry>>> = LazyLock::new(Mutex::default);
 static SAVED: LazyLock<Mutex<Saved>> = LazyLock::new(Mutex::default);
@@ -508,6 +540,43 @@ pub fn companion_claude_usage() -> ClaudeUsage {
     build(&entries, &reading(), &saved(), super::now_ms())
 }
 
+/// Calibrates from the shares the Claude app shows (0 to 100; None or
+/// under 1 % leaves that limit as it was), then returns the usage estimated
+/// with the new ratios. Off the async runtime: the first scan may read a lot.
+#[tauri::command]
+pub async fn companion_claude_calibrate(
+    app: AppHandle,
+    five_hour: Option<f64>,
+    week: Option<f64>,
+) -> ClaudeUsage {
+    tauri::async_runtime::spawn_blocking(move || calibrate_now(&app, five_hour, week))
+        .await
+        .unwrap_or_else(|_| companion_claude_usage())
+}
+
+fn calibrate_now(app: &AppHandle, five_hour: Option<f64>, week: Option<f64>) -> ClaudeUsage {
+    let now = super::now_ms();
+    let empty = ENTRIES.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
+    if empty {
+        // The companion's thread has not scanned yet (or is off): scan once here.
+        Scanner::default().scan(app, now);
+    }
+    let entries = ENTRIES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut s = saved().clone();
+    // Divided by the tokens of the windows as Claude counts them now.
+    let counted = build(&entries, &Reading::default(), &s, now);
+    if calibrate_manually(&counted, five_hour, week, &mut s) {
+        save(app, &s);
+        *saved() = s.clone();
+    }
+    let usage = build(&entries, &Reading::default(), &s, now);
+    // A fresh status line reading stays what the island shows.
+    if !reading().fresh(now) {
+        let _ = app.emit(USAGE_EVENT, &usage);
+    }
+    usage
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -640,6 +709,36 @@ mod tests {
         let usage = build(&later, &Reading::default(), &Saved::default(), NOW);
         assert_eq!((usage.week.pct, usage.week.estimated), (None, false));
         assert_eq!(usage.week.tokens, 3_000);
+    }
+
+    #[test]
+    fn calibrates_from_shares_typed_by_hand() {
+        assert_eq!(manual_ratio(2_000, Some(20.0)), Some(100.0));
+        assert_eq!(manual_ratio(2_000, Some(100.0)), Some(20.0));
+        // Too small, too big, not a number, nothing counted: no ratio.
+        assert_eq!(manual_ratio(2_000, Some(0.5)), None);
+        assert_eq!(manual_ratio(2_000, Some(101.0)), None);
+        assert_eq!(manual_ratio(2_000, Some(f64::NAN)), None);
+        assert_eq!(manual_ratio(0, Some(20.0)), None);
+        assert_eq!(manual_ratio(2_000, None), None);
+
+        let entries = [Entry {
+            at: NOW - HOUR,
+            tokens: 2_000,
+        }];
+        let mut saved = Saved {
+            ratio_week: Some(7.0),
+            ..Saved::default()
+        };
+        let counted = build(&entries, &Reading::default(), &saved, NOW);
+        // Only the five-hour share given: the weekly ratio stays.
+        assert!(calibrate_manually(&counted, Some(40.0), None, &mut saved));
+        assert_eq!(saved.ratio_five_hour, Some(50.0));
+        assert_eq!(saved.ratio_week, Some(7.0));
+        assert!(!calibrate_manually(&counted, Some(0.2), None, &mut saved));
+        let usage = build(&entries, &Reading::default(), &saved, NOW);
+        assert_eq!(usage.five_hour.pct, Some(40.0));
+        assert!(usage.five_hour.estimated && !usage.exact);
     }
 
     #[test]

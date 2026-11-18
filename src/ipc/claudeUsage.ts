@@ -36,3 +36,11 @@ export const onClaudeUsage = (callback: (usage: ClaudeUsage) => void): Promise<U
 
 export const onClaudeStep = (callback: (step: ClaudeStep) => void): Promise<UnlistenFn> =>
   listen<ClaudeStep>("companion://claude-step", (e) => callback(e.payload));
+
+/**
+ * Calibrates the estimates from the shares the Claude app shows (0 to 100);
+ * null, or under 1 %, leaves that limit as it was. Resolves to the usage
+ * estimated with the new calibration.
+ */
+export const calibrateClaude = (fiveHour: number | null, week: number | null): Promise<ClaudeUsage> =>
+  invoke<ClaudeUsage>("companion_claude_calibrate", { fiveHour, week });
