@@ -12,6 +12,7 @@
 //! thread (`awake`), and the network is watched through Windows' events.
 
 pub mod awake;
+pub mod claude_usage;
 mod health;
 pub mod history;
 mod moments;
@@ -70,6 +71,8 @@ struct Care {
     distraction_since: Option<u64>,
     distraction_seen: u64,
     saved_at: u64,
+    /// Claude's usage from its transcripts, rescanned now and then.
+    claude: claude_usage::Scanner,
 }
 
 impl Care {
@@ -449,6 +452,7 @@ fn next_wait(now: u64) -> Duration {
 pub fn start(app: &AppHandle) {
     reminders::load(app);
     history::load(app);
+    claude_usage::load(app);
     watch_network(app);
     let app = app.clone();
     let spawned = std::thread::Builder::new()
@@ -529,6 +533,8 @@ pub fn start(app: &AppHandle) {
                     }
                     care.look(&app, &companion, now, idle);
                 }
+                // At most once a minute; the first scan may read a lot, on this low-priority thread.
+                care.claude.tick(&app, companion.weekly_steps, now_ms());
                 std::thread::park_timeout(next_wait(now_ms()));
             }
         });
@@ -566,9 +572,14 @@ pub fn companion_snooze(minutes: u32) -> Status {
     } else {
         now + u64::from(minutes) * 60_000
     };
+    history::nudge_answered(&today(), false);
     let mut t = tracker();
     t.snoozed_until = until;
     t.status(now)
+}
+
+fn today() -> String {
+    Local::now().format("%Y-%m-%d").to_string()
 }
 
 /// Ends a snooze early.
@@ -582,6 +593,7 @@ pub fn companion_unsnooze() -> Status {
 /// The nudge was followed: a break taken.
 #[tauri::command]
 pub fn companion_break_done() -> Status {
+    history::nudge_answered(&today(), true);
     let now = now_ms();
     let mut t = tracker();
     t.took_break(now, interval_ms());

@@ -7,7 +7,9 @@
 //! - the pointer on it is shown at once (`NEAR_EVENT`: the island grows a
 //!   little, as when hovered), clicks still going through;
 //! - the pointer slowing on it (`REST`, barely moving) opens it: the island
-//!   takes the pointer, and the interface hears `REST_EVENT`;
+//!   takes the pointer, and the interface hears `REST_EVENT`. Over a web
+//!   browser, whose tabs sit right under the island, it must rest still for
+//!   `BROWSER_REST`: reaching for a tab across it does not open it;
 //! - files dragged onto it from elsewhere: it takes them at once (the shelf).
 //!
 //! The interface asks for this while the island is closed (and the setting
@@ -31,6 +33,28 @@ const REST: Duration = Duration::from_millis(30);
 /// A move smaller than this, between two reads, is slowing down (a hand is
 /// never perfectly still).
 const STILL_PX: i32 = 10;
+/// Over a browser: a real pause, the pointer staying within `BROWSER_STILL_PX`
+/// of where it stopped.
+const BROWSER_REST: Duration = Duration::from_millis(500);
+const BROWSER_STILL_PX: i32 = 3;
+/// Programs (their exe's name, any case) whose tab strip lies under the island.
+const BROWSERS: [&str; 10] = [
+    "chrome",
+    "msedge",
+    "firefox",
+    "brave",
+    "opera",
+    "vivaldi",
+    "arc",
+    "zen",
+    "librewolf",
+    "chromium",
+];
+
+/// Whether the foreground program (its exe's stem) is a web browser.
+pub fn is_browser(exe: &str) -> bool {
+    BROWSERS.iter().any(|b| b.eq_ignore_ascii_case(exe))
+}
 const EVERY: Duration = Duration::from_millis(16);
 
 /// What a reading of the pointer leads to.
@@ -53,6 +77,11 @@ pub struct Gate {
     /// Where the pointer was at the last read inside, and since when still.
     last: Option<(i32, i32)>,
     still_since: Option<Instant>,
+    /// Where the pointer stopped, for the browser's stricter rest.
+    anchor: Option<(i32, i32)>,
+    /// Whether a browser is in front, asked once per visit (when a rest first
+    /// starts), not at every read.
+    browser: Option<bool>,
     /// The button was down at the last read.
     was_down: bool,
     /// The island has taken the pointer: nothing more to decide.
@@ -71,7 +100,16 @@ impl Gate {
         };
     }
 
-    pub fn step(&mut self, inside: bool, at: (i32, i32), down: bool, now: Instant) -> Step {
+    /// `browser` tells whether a web browser is in front; it is only asked
+    /// when a rest starts, once per visit.
+    pub fn step(
+        &mut self,
+        inside: bool,
+        at: (i32, i32),
+        down: bool,
+        now: Instant,
+        browser: impl FnOnce() -> bool,
+    ) -> Step {
         if self.taken {
             return Step::Nothing;
         }
@@ -82,6 +120,8 @@ impl Gate {
             self.disarmed = false;
             self.last = None;
             self.still_since = None;
+            self.anchor = None;
+            self.browser = None;
             return self.set_near(false);
         }
         // Arriving with the button held: a drag from elsewhere (files for
@@ -101,10 +141,18 @@ impl Gate {
             .last
             .is_some_and(|(x, y)| (x - at.0).abs() > STILL_PX || (y - at.1).abs() > STILL_PX);
         self.last = Some(at);
-        if moved || self.still_since.is_none() {
+        // Disarmed, no rest counts: the foreground is not asked.
+        let browser = !self.disarmed && *self.browser.get_or_insert_with(browser);
+        let strayed = browser
+            && self.anchor.is_some_and(|(x, y)| {
+                (x - at.0).abs() > BROWSER_STILL_PX || (y - at.1).abs() > BROWSER_STILL_PX
+            });
+        if moved || strayed || self.still_since.is_none() {
             self.still_since = Some(now);
+            self.anchor = Some(at);
         }
-        if !self.disarmed && !down && self.still_since.is_some_and(|t| now - t >= REST) {
+        let rest = if browser { BROWSER_REST } else { REST };
+        if !self.disarmed && !down && self.still_since.is_some_and(|t| now - t >= rest) {
             self.taken = true;
             return Step::Take { rest: true };
         }
@@ -182,6 +230,7 @@ pub fn start(app: &AppHandle) {
                     at,
                     down,
                     Instant::now(),
+                    || platform::foreground_app().is_some_and(|f| is_browser(&f.exe)),
                 );
                 match step {
                     Step::Take { rest } => {
@@ -221,18 +270,62 @@ mod tests {
         Duration::from_millis(n)
     }
 
+    /// A read with no browser in front.
+    fn step(gate: &mut Gate, inside: bool, at: (i32, i32), down: bool, now: Instant) -> Step {
+        gate.step(inside, at, down, now, || false)
+    }
+
+    #[test]
+    fn knows_browsers_by_their_exe() {
+        for exe in ["chrome", "MSEdge", "Firefox", "zen", "librewolf"] {
+            assert!(is_browser(exe), "{exe}");
+        }
+        for exe in ["Code", "explorer", "chrome_proxy", "", "zenith"] {
+            assert!(!is_browser(exe), "{exe}");
+        }
+    }
+
+    #[test]
+    fn over_a_browser_only_a_still_pause_opens_it() {
+        let t = Instant::now();
+        let mut gate = Gate::default();
+        let asked = std::cell::Cell::new(0);
+        let read = |gate: &mut Gate, at: (i32, i32), when: u64| {
+            gate.step(true, at, false, t + ms(when), || {
+                asked.set(asked.get() + 1);
+                true
+            })
+        };
+        assert_eq!(read(&mut gate, (10, 10), 0), Step::Near(true));
+        // Slowing as on any app, then drifting a few pixels: not yet.
+        assert_eq!(read(&mut gate, (14, 10), 16), Step::Nothing);
+        assert_eq!(read(&mut gate, (18, 10), 48), Step::Nothing);
+        assert_eq!(read(&mut gate, (18, 10), 400), Step::Nothing);
+        // Still (within 3 px) for 500 ms from where it stopped: it opens.
+        assert_eq!(read(&mut gate, (20, 11), 520), Step::Nothing);
+        assert_eq!(read(&mut gate, (19, 10), 548), Step::Take { rest: true });
+        // The foreground was asked once for the whole visit.
+        assert_eq!(asked.get(), 1);
+    }
+
     #[test]
     fn opens_as_soon_as_the_pointer_slows_on_it() {
         let t = Instant::now();
         let mut gate = Gate::default();
-        assert_eq!(gate.step(true, (10, 10), false, t), Step::Near(true));
-        assert_eq!(gate.step(true, (14, 10), false, t + ms(16)), Step::Nothing);
+        assert_eq!(step(&mut gate, true, (10, 10), false, t), Step::Near(true));
         assert_eq!(
-            gate.step(true, (16, 11), false, t + ms(32)),
+            step(&mut gate, true, (14, 10), false, t + ms(16)),
+            Step::Nothing
+        );
+        assert_eq!(
+            step(&mut gate, true, (16, 11), false, t + ms(32)),
             Step::Take { rest: true }
         );
         // Once taken, nothing more.
-        assert_eq!(gate.step(true, (16, 11), false, t + ms(48)), Step::Nothing);
+        assert_eq!(
+            step(&mut gate, true, (16, 11), false, t + ms(48)),
+            Step::Nothing
+        );
     }
 
     #[test]
@@ -240,11 +333,17 @@ mod tests {
         let t = Instant::now();
         let mut gate = Gate::default();
         for i in 0..20 {
-            let step = gate.step(true, (10 + i * 20, 10), false, t + ms(16 * i as u64));
+            let step = step(
+                &mut gate,
+                true,
+                (10 + i * 20, 10),
+                false,
+                t + ms(16 * i as u64),
+            );
             assert_ne!(step, Step::Take { rest: true });
         }
         assert_eq!(
-            gate.step(false, (300, 10), false, t + ms(600)),
+            step(&mut gate, false, (300, 10), false, t + ms(600)),
             Step::Near(false)
         );
     }
@@ -253,23 +352,26 @@ mod tests {
     fn a_click_under_it_keeps_it_away_until_the_pointer_leaves() {
         let t = Instant::now();
         let mut gate = Gate::default();
-        gate.step(true, (10, 10), false, t);
+        step(&mut gate, true, (10, 10), false, t);
         // The user clicks a tab under the island…
         assert_eq!(
-            gate.step(true, (10, 10), true, t + ms(100)),
+            step(&mut gate, true, (10, 10), true, t + ms(100)),
             Step::Near(false)
         );
-        assert_eq!(gate.step(true, (10, 10), false, t + ms(150)), Step::Nothing);
+        assert_eq!(
+            step(&mut gate, true, (10, 10), false, t + ms(150)),
+            Step::Nothing
+        );
         // …and stays there: it does not open.
         assert_eq!(
-            gate.step(true, (10, 10), false, t + ms(2000)),
+            step(&mut gate, true, (10, 10), false, t + ms(2000)),
             Step::Nothing
         );
         // It leaves and comes back to rest: now it opens.
-        gate.step(false, (500, 10), false, t + ms(2100));
-        gate.step(true, (20, 10), false, t + ms(2200));
+        step(&mut gate, false, (500, 10), false, t + ms(2100));
+        step(&mut gate, true, (20, 10), false, t + ms(2200));
         assert_eq!(
-            gate.step(true, (20, 10), false, t + ms(2240)),
+            step(&mut gate, true, (20, 10), false, t + ms(2240)),
             Step::Take { rest: true }
         );
     }
@@ -278,9 +380,9 @@ mod tests {
     fn files_dragged_onto_it_are_taken_at_once() {
         let t = Instant::now();
         let mut gate = Gate::default();
-        gate.step(false, (500, 300), true, t);
+        step(&mut gate, false, (500, 300), true, t);
         assert_eq!(
-            gate.step(true, (20, 10), true, t + ms(25)),
+            step(&mut gate, true, (20, 10), true, t + ms(25)),
             Step::Take { rest: false }
         );
     }
@@ -290,15 +392,15 @@ mod tests {
         let t = Instant::now();
         let mut gate = Gate::default();
         gate.reset(true);
-        assert_eq!(gate.step(true, (10, 10), false, t), Step::Nothing);
+        assert_eq!(step(&mut gate, true, (10, 10), false, t), Step::Nothing);
         assert_eq!(
-            gate.step(true, (10, 10), false, t + ms(1000)),
+            step(&mut gate, true, (10, 10), false, t + ms(1000)),
             Step::Nothing
         );
-        gate.step(false, (500, 10), false, t + ms(1100));
-        gate.step(true, (10, 10), false, t + ms(1200));
+        step(&mut gate, false, (500, 10), false, t + ms(1100));
+        step(&mut gate, true, (10, 10), false, t + ms(1200));
         assert_eq!(
-            gate.step(true, (10, 10), false, t + ms(1600)),
+            step(&mut gate, true, (10, 10), false, t + ms(1600)),
             Step::Take { rest: true }
         );
     }

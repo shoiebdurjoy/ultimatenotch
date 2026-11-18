@@ -1047,6 +1047,16 @@ fn publish_usage(app: &AppHandle) {
     let _ = app.emit(USAGE_EVENT, all);
 }
 
+/// Claude's limits as last heard from its status line, and when (ms since 1970).
+pub fn claude_reading() -> Option<(u64, Vec<UsageWindow>)> {
+    USAGE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|u| u.agent == "claude")
+        .map(|u| (u.updated, u.windows.clone()))
+}
+
 #[tauri::command]
 pub fn agents_usage() -> Vec<Usage> {
     if !crate::settings::get().agents.usage {
@@ -1756,13 +1766,17 @@ fn current_exe() -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
-/// `settings.json` in Claude Code's folder (`CLAUDE_CONFIG_DIR`, or `~/.claude`).
+/// Claude Code's folder: `CLAUDE_CONFIG_DIR`, or `~/.claude`.
+pub fn claude_dir(app: &AppHandle) -> Option<PathBuf> {
+    match std::env::var_os("CLAUDE_CONFIG_DIR") {
+        Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir)),
+        _ => Some(app.path().home_dir().ok()?.join(".claude")),
+    }
+}
+
+/// `settings.json` in Claude Code's folder.
 fn claude_settings_path(app: &AppHandle) -> Option<PathBuf> {
-    let dir = match std::env::var_os("CLAUDE_CONFIG_DIR") {
-        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
-        _ => app.path().home_dir().ok()?.join(".claude"),
-    };
-    Some(dir.join("settings.json"))
+    Some(claude_dir(app)?.join("settings.json"))
 }
 
 /// The settings, `None` when there is no file yet.

@@ -194,6 +194,7 @@ pub fn run() {
             companion::reminders::companion_remind,
             companion::reminders::companion_reminder_remove,
             companion::companion_note_set,
+            companion::claude_usage::companion_claude_usage,
             media::get_media,
             media::media_play_pause,
             media::media_select,

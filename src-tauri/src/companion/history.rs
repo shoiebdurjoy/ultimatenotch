@@ -37,6 +37,18 @@ pub struct Day {
     pub distracting_ms: u64,
     /// Time per app (its program's name), the biggest ones.
     pub apps: BTreeMap<String, u64>,
+    /// Active minutes in each hour of the day (24, local time): when you
+    /// usually work, for the companion to learn your rhythm.
+    pub hours: Vec<u32>,
+    /// Minutes in distracting apps in each hour of the day (24).
+    pub distract_hours: Vec<u32>,
+    /// Nudges answered with "done", and snoozed.
+    pub nudges_done: u32,
+    pub nudges_snoozed: u32,
+    /// What did not make a whole minute yet (active, distracting), carried to
+    /// the next look. Not saved: a restart loses less than a minute.
+    #[serde(skip)]
+    carry_ms: [u64; 2],
 }
 
 static DAYS: Mutex<Vec<Day>> = Mutex::new(Vec::new());
@@ -109,6 +121,16 @@ fn cap_apps(apps: &mut BTreeMap<String, u64>) {
     *apps.entry(OTHER.to_owned()).or_default() += rest;
 }
 
+/// Adds `ms` to the hour's minutes, carrying what is not a whole minute yet.
+fn add_minutes(hours: &mut Vec<u32>, carry: &mut u64, hour: usize, ms: u64) {
+    if hours.len() != 24 {
+        hours.resize(24, 0);
+    }
+    let total = *carry + ms;
+    hours[hour.min(23)] += (total / 60_000) as u32;
+    *carry = total % 60_000;
+}
+
 /// What one look at the computer adds to today.
 pub struct Sample<'a> {
     pub date: &'a str,
@@ -135,8 +157,16 @@ pub fn record(sample: &Sample) {
         if sample.minute < 5 * 60 {
             day.late_ms += sample.active_ms;
         }
+        let hour = (sample.minute / 60) as usize;
+        add_minutes(&mut day.hours, &mut day.carry_ms[0], hour, sample.active_ms);
         if sample.distracting {
             day.distracting_ms += sample.active_ms;
+            add_minutes(
+                &mut day.distract_hours,
+                &mut day.carry_ms[1],
+                hour,
+                sample.active_ms,
+            );
         }
         if let Some(app) = sample.app {
             *day.apps.entry(app.to_owned()).or_default() += sample.active_ms;
@@ -150,6 +180,18 @@ pub fn record(sample: &Sample) {
 pub fn agent_task(date: &str) {
     let mut all = days();
     day_mut(&mut all, date).agent_tasks += 1;
+    DIRTY.store(true, Ordering::Release);
+}
+
+/// A nudge was answered: `done` (a break taken) or snoozed.
+pub fn nudge_answered(date: &str, done: bool) {
+    let mut all = days();
+    let day = day_mut(&mut all, date);
+    if done {
+        day.nudges_done += 1;
+    } else {
+        day.nudges_snoozed += 1;
+    }
     DIRTY.store(true, Ordering::Release);
 }
 
@@ -185,6 +227,30 @@ mod tests {
         }
         assert_eq!(all.len(), KEEP_DAYS);
         assert_eq!(all.last().unwrap().date, format!("day-{}", KEEP_DAYS + 4));
+    }
+
+    #[test]
+    fn reads_days_saved_before_the_hours_were_kept() {
+        let old = r#"[{"date":"2026-11-18","focusMs":5,"apps":{"code":5}}]"#;
+        let days: Vec<Day> = serde_json::from_str(old).unwrap();
+        assert_eq!(days[0].focus_ms, 5);
+        assert!(days[0].hours.is_empty() && days[0].distract_hours.is_empty());
+        assert_eq!((days[0].nudges_done, days[0].nudges_snoozed), (0, 0));
+    }
+
+    #[test]
+    fn counts_whole_minutes_per_hour() {
+        let (mut hours, mut carry) = (Vec::new(), 0);
+        // Three looks of 20 s at 9 am make a minute; the fourth carries on.
+        for _ in 0..4 {
+            add_minutes(&mut hours, &mut carry, 9, 20_000);
+        }
+        assert_eq!(hours.len(), 24);
+        assert_eq!(hours[9], 1);
+        assert_eq!(carry, 20_000);
+        add_minutes(&mut hours, &mut carry, 10, 100_000);
+        assert_eq!((hours[10], carry), (2, 0));
+        assert_eq!(hours.iter().sum::<u32>(), 3);
     }
 
     #[test]
