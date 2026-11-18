@@ -95,14 +95,20 @@ export function useIslandRegion(wanted: RegionRect[], holdMs: number): void {
     };
   }, [key, holdMs]);
 
-  useEffect(
-    () =>
-      onScaleChange(() => {
-        sent.current = null;
-        setIslandRegion([...state.current.current, ...state.current.held.flatMap((h) => h.rects)]).catch(
-          (e: unknown) => console.warn("set_island_region failed", e),
-        );
-      }),
-    [],
-  );
+  useEffect(() => {
+    const resend = () => {
+      sent.current = null;
+      setIslandRegion([...state.current.current, ...state.current.held.flatMap((h) => h.rects)]).catch(
+        (e: unknown) => console.warn("set_island_region failed", e),
+      );
+    };
+    const stop = onScaleChange(resend);
+    // A new island size resizes the window and changes its zoom: the region
+    // is sent again, whether or not the pixel ratio change was reported.
+    window.addEventListener("resize", resend);
+    return () => {
+      stop();
+      window.removeEventListener("resize", resend);
+    };
+  }, []);
 }

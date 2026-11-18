@@ -104,10 +104,7 @@ export function Pet({ kind, theme, mood, alive = true, still = false, frame = "f
 
   // Tricks, one at a time, while nothing else is going on.
   useEffect(() => {
-    if (!tricky) {
-      setTrick(null);
-      return;
-    }
+    if (!tricky) return;
     const timers: ReturnType<typeof setTimeout>[] = [];
     const loop = () => {
       timers.push(
@@ -121,7 +118,11 @@ export function Pet({ kind, theme, mood, alive = true, still = false, frame = "f
       );
     };
     loop();
-    return () => timers.forEach(clearTimeout);
+    return () => {
+      timers.forEach(clearTimeout);
+      // Leaving idle ends a random trick; a trick asked for (cue) is left alone.
+      setTrick(null);
+    };
   }, [tricky]);
 
   // Its eyes follow the pointer while it is over the island.
