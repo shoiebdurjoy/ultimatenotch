@@ -84,6 +84,29 @@ pub struct General {
     /// Looks for a new version now and then (GitHub releases).
     pub check_updates: bool,
     pub language: Language,
+    /// The island's size: everything in it scales together.
+    pub island_size: IslandSize,
+}
+
+/// How big the island is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum IslandSize {
+    #[default]
+    Default,
+    Big,
+    Bigger,
+}
+
+impl IslandSize {
+    /// How much bigger than the default it is drawn.
+    pub fn scale(self) -> f64 {
+        match self {
+            IslandSize::Default => 1.0,
+            IslandSize::Big => 1.15,
+            IslandSize::Bigger => 1.3,
+        }
+    }
 }
 
 /// The interface's language.
@@ -109,6 +132,7 @@ impl Default for General {
             motion: Motion::System,
             check_updates: true,
             language: Language::System,
+            island_size: IslandSize::Default,
         }
     }
 }
@@ -322,6 +346,37 @@ pub struct Companion {
     pub distractions: Vec<String>,
     /// In the evening, suggests Windows' Night light.
     pub night_light: bool,
+    /// The pet: which one, its colours and name, when it shows in the pill, its personality.
+    pub pet: Pet,
+    /// Says each time another tenth of Claude's weekly limit is used.
+    pub weekly_steps: bool,
+}
+
+/// The companion's pet. Free strings, so a newer pet or colour is kept, not dropped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Pet {
+    /// "pup", "kitty", "bunny", "mochi", "ember", "puff".
+    pub kind: String,
+    /// "cream", "mint", "peach", "lilac", "sky", "rose", "cocoa".
+    pub theme: String,
+    pub name: String,
+    /// In the pill beside the clock: "always", "news" (only when it has news) or "never".
+    pub pill: String,
+    /// "auto", "friend", "coach" or "jester".
+    pub persona: String,
+}
+
+impl Default for Pet {
+    fn default() -> Self {
+        Self {
+            kind: "pup".into(),
+            theme: "cream".into(),
+            name: "Biscuit".into(),
+            pill: "always".into(),
+            persona: "auto".into(),
+        }
+    }
 }
 
 impl Default for Companion {
@@ -350,6 +405,8 @@ impl Default for Companion {
             .map(String::from)
             .to_vec(),
             night_light: true,
+            pet: Pet::default(),
+            weekly_steps: true,
         }
     }
 }
@@ -418,6 +475,7 @@ impl Settings {
         self.companion.bedtime = self.companion.bedtime.filter(|m| *m < 24 * 60);
         self.companion.distractions.retain(|w| !w.trim().is_empty());
         self.companion.distractions.truncate(30);
+        self.companion.pet.name = self.companion.pet.name.chars().take(16).collect();
         self
     }
 }

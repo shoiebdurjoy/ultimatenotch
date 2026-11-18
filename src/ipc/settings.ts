@@ -19,6 +19,16 @@ export const SHORTCUTS: Shortcut[] = ["Alt+Espace", "Ctrl+Alt+Espace", "Ctrl+Maj
 /** The interface's language: Windows' display language, or one chosen. */
 export type Language = "system" | "fr" | "en";
 
+/** Mirrors `Pet` in `src-tauri/src/settings.rs`. */
+export interface PetSettings {
+  kind: string;
+  theme: string;
+  name: string;
+  /** In the pill beside the clock. */
+  pill: "always" | "news" | "never";
+  persona: "auto" | "friend" | "coach" | "jester";
+}
+
 /** Mirrors `Settings` in `src-tauri/src/settings.rs`. */
 export interface Settings {
   version: number;
@@ -35,6 +45,8 @@ export interface Settings {
     /** Looks for a new version now and then. */
     checkUpdates: boolean;
     language: Language;
+    /** The island drawn bigger: everything in it scales together. */
+    islandSize: "default" | "big" | "bigger";
   };
   /** The island's tabs: their order (empty: the default one) and the hidden ones. */
   tabs: { order: string[]; hidden: string[] };
@@ -49,7 +61,7 @@ export interface Settings {
   peeks: { power: boolean; audioDevice: boolean; bluetooth: boolean; capsLock: boolean; volume: boolean };
   shelf: { keep: boolean };
   /** The desktop companion: an orb in the resting pill whose mood follows what happens. */
-  companion: { enabled: boolean; nudges: boolean; nudgeMinutes: number; network: boolean; agentReminders: boolean; usageAlerts: boolean; greetings: boolean; summaries: boolean; bedtime: number | null; health: boolean; appCheck: boolean; appCheckMinutes: number; distractions: string[]; nightLight: boolean };
+  companion: { enabled: boolean; nudges: boolean; nudgeMinutes: number; network: boolean; agentReminders: boolean; usageAlerts: boolean; greetings: boolean; summaries: boolean; bedtime: number | null; health: boolean; appCheck: boolean; appCheckMinutes: number; distractions: string[]; nightLight: boolean; pet: PetSettings; weeklySteps: boolean };
 }
 
 /** Mirrors `MonitorInfo` in `src-tauri/src/island/mod.rs`. */
@@ -63,7 +75,7 @@ export interface Monitor {
 /** The defaults, as the backend has them, until it answers. */
 export const DEFAULT_SETTINGS: Settings = {
   version: 1,
-  general: { startWithWindows: false, screen: null, hideInFullscreen: true, openOnHover: true, passThrough: true, islandShortcut: { ctrl: true, alt: true, shift: false, win: false, key: 0x49, label: "Ctrl+Alt+I", double: false }, motion: "system", checkUpdates: true, language: "system" },
+  general: { startWithWindows: false, screen: null, hideInFullscreen: true, openOnHover: true, passThrough: true, islandShortcut: { ctrl: true, alt: true, shift: false, win: false, key: 0x49, label: "Ctrl+Alt+I", double: false }, motion: "system", checkUpdates: true, language: "system", islandSize: "default" },
   tabs: { order: [], hidden: [] },
   calendar: { links: [], remindMinutes: 10 },
   agents: { approve: true, claudeAsked: false, usage: true, sound: true },
@@ -73,7 +85,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clipboard: { enabled: true },
   peeks: { power: true, audioDevice: true, bluetooth: true, capsLock: true, volume: true },
   shelf: { keep: false },
-  companion: { enabled: false, nudges: true, nudgeMinutes: 60, network: true, agentReminders: true, usageAlerts: true, greetings: true, summaries: true, bedtime: null, health: true, appCheck: true, appCheckMinutes: 45, distractions: ["youtube", "instagram", "facebook", "tiktok", "netflix", "reddit"], nightLight: true },
+  companion: { enabled: false, nudges: true, nudgeMinutes: 60, network: true, agentReminders: true, usageAlerts: true, greetings: true, summaries: true, bedtime: null, health: true, appCheck: true, appCheckMinutes: 45, distractions: ["youtube", "instagram", "facebook", "tiktok", "netflix", "reddit"], nightLight: true, pet: { kind: "pup", theme: "cream", name: "Biscuit", pill: "always", persona: "auto" }, weeklySteps: true },
 };
 
 /**
