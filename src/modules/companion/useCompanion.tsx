@@ -37,7 +37,7 @@ import { useLang, useT } from "../../i18n";
 import { useSettings } from "../../settings/store";
 import { IdleClock } from "../clock/Clock";
 import { SYSTEM_PEEK_PREFIX } from "../system/store";
-import { CompanionCard } from "./CompanionCard";
+import { CompanionCard, ToolsPanel } from "./CompanionCard";
 import { CompanionNotice, noticeSize, type Notice } from "./CompanionNotice";
 import { formatSpan } from "./format";
 import { useMood } from "./Orb";
@@ -114,6 +114,7 @@ export interface CompanionView {
   notice: ReactNode;
   noticeSize: Size;
   card: ReactNode;
+  tools: ReactNode;
 }
 
 export function useCompanion(opts: {
@@ -440,11 +441,14 @@ export function useCompanion(opts: {
     return () => timers.forEach(clearTimeout);
   }, [on, settings.agentReminders, waitingSince]);
 
-  if (!on) return { on, idle: undefined, idleSize: undefined, notice: null, noticeSize: noticeSize(null), card: null };
+  if (!on) return { on, idle: undefined, idleSize: undefined, notice: null, noticeSize: noticeSize(null), card: null, tools: null };
 
   const minutesLeft = focusing ? Math.ceil((focusUntil - now) / MIN) : 0;
   const awake = runtime.awake.on;
-  const petMood = PET_MOOD[mood];
+  // Nothing else going on: it mirrors the work in front of you.
+  const busy = runtime.activity?.category;
+  const petMood: PetMood =
+    mood !== "chill" ? PET_MOOD[mood] : busy === "code" || busy === "ai" ? "working" : busy === "video" || busy === "design" ? "cool" : busy === "meeting" ? "focus" : "idle";
   const pill = settings.pet.pill;
   const petShown = pill === "always" || (pill === "news" && petMood !== "idle" && petMood !== "sleep");
   const extras = (focusing ? PILL_FOCUS_EXTRA : 0) + (awake ? PILL_AWAKE_EXTRA : 0);
@@ -465,6 +469,7 @@ export function useCompanion(opts: {
     notice: notice && <CompanionNotice notice={notice} pet={settings.pet} reduced={reduced} />,
     noticeSize: noticeSize(notice),
     card: <CompanionCard mood={petMood} reduced={reduced} usage={usage} learned={learned} persona={persona()} />,
+    tools: <ToolsPanel />,
   };
 }
 

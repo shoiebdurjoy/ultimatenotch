@@ -50,13 +50,18 @@ interface PetProps {
   onTrick?: (trick: Trick) => void;
   /** A trick asked for now (a new `at` replays it). */
   cue?: { trick: Trick; at: number } | null;
+  /** How often it does tricks on its own. */
+  tempo?: "calm" | "normal" | "lively";
 }
+
+/** Seconds between tricks: [shortest, spread]. */
+const TEMPO = { calm: [12, 10], normal: [5, 6], lively: [2.5, 3] } as const;
 
 /**
  * The companion's pet. Its drawing is built once per kind; mood, expression
  * and tricks are classes, so React re-renders only the <svg> element.
  */
-export function Pet({ kind, theme, mood, alive = true, still = false, frame = "full", className = "", label, onClick, onTrick, cue }: PetProps) {
+export function Pet({ kind, theme, mood, alive = true, still = false, frame = "full", className = "", label, onClick, onTrick, cue, tempo = "normal" }: PetProps) {
   const svg = useRef<SVGSVGElement>(null);
   const safeKind = isPetKind(kind) ? kind : "pup";
   const markup = useMemo(() => rig(safeKind), [safeKind]);
@@ -114,7 +119,7 @@ export function Pet({ kind, theme, mood, alive = true, still = false, frame = "f
           onTrickRef.current?.(t);
           timers.push(setTimeout(() => setTrick(null), TRICK_MS));
           loop();
-        }, 5000 + Math.random() * 6000),
+        }, (TEMPO[tempo][0] + Math.random() * TEMPO[tempo][1]) * 1000),
       );
     };
     loop();
@@ -123,7 +128,7 @@ export function Pet({ kind, theme, mood, alive = true, still = false, frame = "f
       // Leaving idle ends a random trick; a trick asked for (cue) is left alone.
       setTrick(null);
     };
-  }, [tricky]);
+  }, [tricky, tempo]);
 
   // Its eyes follow the pointer while it is over the island.
   useEffect(() => {

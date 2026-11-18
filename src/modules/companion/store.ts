@@ -5,6 +5,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { getAwake, getCompanionStatus, getReminders, onAwake, type AwakeState, type CompanionStatus, type Reminder } from "../../ipc/companion";
+import { getActivity, onActivity, type Activity } from "../../ipc/tools";
 
 export type CardPane = "note" | "reminders" | "usage" | "week";
 
@@ -14,9 +15,11 @@ export interface CompanionRuntime {
   status: CompanionStatus | null;
   awake: AwakeState;
   reminders: Reminder[];
+  /** The app in front, and what kind of work it is. */
+  activity: Activity | null;
 }
 
-const INITIAL: CompanionRuntime = { pane: "note", status: null, awake: { on: false, until: null }, reminders: [] };
+const INITIAL: CompanionRuntime = { pane: "note", status: null, awake: { on: false, until: null }, reminders: [], activity: null };
 let state = INITIAL;
 const listeners = new Set<() => void>();
 
@@ -29,27 +32,26 @@ export const setCompanionStatus = (status: CompanionStatus) => publish({ status 
 export const setAwakeState = (awake: AwakeState) => publish({ awake });
 export const setReminderList = (reminders: Reminder[]) => publish({ reminders });
 export const setCardPane = (pane: CardPane) => publish({ pane });
+export const setActivity = (activity: Activity | null) => publish({ activity });
 
 export function refreshCompanion(): void {
   getCompanionStatus().then(setCompanionStatus).catch(() => {});
   getAwake().then(setAwakeState).catch(() => {});
   getReminders().then(setReminderList).catch(() => {});
+  getActivity().then(setActivity).catch(() => {});
 }
 
 /** While the companion is on: the first read, and keep awake's changes (it can run out). */
 export function startCompanionRuntime(): () => void {
   let live = true;
-  let unlisten: (() => void) | undefined;
-  onAwake(setAwakeState)
-    .then((stop) => {
-      if (live) unlisten = stop;
-      else stop();
-    })
-    .catch(() => {});
+  const stops: (() => void)[] = [];
+  const keep = (stop: () => void) => (live ? stops.push(stop) : stop());
+  onAwake(setAwakeState).then(keep).catch(() => {});
+  onActivity(setActivity).then(keep).catch(() => {});
   refreshCompanion();
   return () => {
     live = false;
-    unlisten?.();
+    stops.forEach((stop) => stop());
     publish(INITIAL);
   };
 }

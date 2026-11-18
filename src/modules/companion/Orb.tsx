@@ -20,6 +20,15 @@ export function CompanionIcon({ size = 17 }: { size?: number }) {
   );
 }
 
+/** The tools tab: a little toolbox. */
+export function ToolsIcon({ size = 17 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 9h16v10a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19V9Zm5 0V6.5A1.5 1.5 0 0 1 10.5 5h3A1.5 1.5 0 0 1 15 6.5V9M4 13.5h16" />
+    </svg>
+  );
+}
+
 /** "care": the companion speaking up for you (a break nudge). */
 export type OrbMood = Mood | "care";
 

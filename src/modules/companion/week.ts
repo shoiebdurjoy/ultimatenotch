@@ -55,6 +55,12 @@ const APP_NAMES: Record<string, string> = {
   photoshop: "Photoshop",
   "adobe premiere pro": "Premiere Pro",
   afterfx: "After Effects",
+  claude: "Claude",
+  codex: "Codex",
+  resolve: "DaVinci Resolve",
+  "adobe media encoder": "Media Encoder",
+  illustrator: "Illustrator",
+  blender: "Blender",
   figma: "Figma",
   other: "Other",
 };

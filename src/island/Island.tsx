@@ -138,6 +138,8 @@ function viewFor(
   nudge: ReactNode = null,
   /** The companion's open card. */
   card: ReactNode = null,
+  /** The companion's tools. */
+  tools: ReactNode = null,
 ): { key: string; content: ReactNode } {
   const { tab, dragging, peekId, welcome, timer, timerSet } = state;
   switch (surface) {
@@ -185,6 +187,7 @@ function viewFor(
       if (tab === "shelf") return { key: "expanded:shelf", content: <ShelfView dragging={dragging} /> };
       if (tab === "clipboard") return { key: "expanded:clipboard", content: <ClipboardView /> };
       if (tab === "companion") return { key: "expanded:companion", content: card };
+      if (tab === "tools") return { key: "expanded:tools", content: tools };
       if (tab === "notifications") return { key: "expanded:notifications", content: <NotificationsView /> };
       if (tab === "controls") return { key: "expanded:controls", content: <ControlsView /> };
       if (welcome) return { key: "expanded:welcome", content: <WelcomeTour /> };
@@ -484,6 +487,7 @@ export function Island() {
     calendar: coming.length,
     agents: agentSessions.length + agentsUsage.length,
     companion: settings.companion.enabled ? 1 : 0,
+    tools: settings.companion.enabled ? 1 : 0,
   };
   /** The open island is at least as wide as its tab bar (the tabs, and the settings at the end). */
   const tabsWidth = (counts: Partial<Record<Tab, number>>) =>
@@ -576,7 +580,7 @@ export function Island() {
         ? agendaSize(byDay(coming, Date.now()).length, coming.length)
         : state.tab === "agents"
         ? agentsPanel.size
-        : state.tab === "companion"
+        : state.tab === "companion" || state.tab === "tools"
         ? COMPANION_CARD_SIZE
         : state.tab === "timer"
         ? timerPanelSize(timer)
@@ -622,6 +626,7 @@ export function Island() {
     companion.idle,
     companion.notice,
     companion.card,
+    companion.tools,
   );
   const content = risen ? view.content : null;
   const ease = [0.33, 1, 0.68, 1] as const;
@@ -652,7 +657,7 @@ export function Island() {
                 tab={state.tab}
                 hasMedia={hasMedia}
                 counts={tabCounts}
-                badges={{ agents: agentSessions.filter(needsYou).length, companion: 0 }}
+                badges={{ agents: agentSessions.filter(needsYou).length, companion: 0, tools: 0 }}
                 order={settings.tabs.order}
                 hidden={settings.tabs.hidden}
                 onSelect={(tab) => dispatch({ type: "tab.select", tab })}

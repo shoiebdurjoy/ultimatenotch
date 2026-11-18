@@ -7,6 +7,8 @@ import {
   getCompanionNote,
   getCompanionStatus,
   getHistory,
+  getUnsaved,
+  openNightLight,
   type CompanionDay,
   removeReminder,
   setAwake,
@@ -25,7 +27,8 @@ import { Pet, type PetMood, type Trick } from "./pet/Pet";
 import type { Learned } from "./pet/learn";
 import { line, type Persona, type Say } from "./pet/lines";
 import { setAwakeState, setCardPane, setCompanionStatus, setReminderList, useCompanionRuntime, type CardPane } from "./store";
-import { weekReview } from "./week";
+import { appName, dateKey, weekReview } from "./week";
+import { clean, scanClean, type CleanItem } from "../../ipc/tools";
 import { hasTodos, parseNote, toggleTodo } from "./note";
 
 /** The open card re-reads the backend's counts this often. */
@@ -98,19 +101,17 @@ function useNote(): [string | null, (text: string) => void] {
 }
 
 /**
- * The companion, open. Left: the day (focus, the current stretch, breaks,
- * focus sessions), focus mode, a break, keep awake and reminders' rhythm.
- * Right: the quick note, the reminders, or the AIs' usage limits.
+ * The companion, open. Left: the pet. Middle: the day (focus, the current
+ * stretch, breaks, sessions) and the apps that had your time. Right: the
+ * note, reminders, AI limits, or the week. The tools have their own tab.
  */
 export function CompanionCard({ mood, reduced, usage, learned, persona }: { mood: PetMood; reduced: boolean; usage: readonly AgentUsage[]; learned: Learned; persona: Persona }) {
   const messages = useT();
   const t = messages.companion;
   const settings = useSettings().companion;
-  const { awake, reminders, pane } = useCompanionRuntime();
+  const { reminders, pane } = useCompanionRuntime();
   const status = useLiveStatus();
   const setPane = (p: CardPane) => setCardPane(p);
-  const [awakeMenu, setAwakeMenu] = useState(false);
-  const now = Date.now();
   const pet = settings.pet;
   const lang = useLang();
 
@@ -146,14 +147,6 @@ export function CompanionCard({ mood, reduced, usage, learned, persona }: { mood
     );
   };
 
-  const apply = (call: Promise<CompanionStatus>) => call.then(setCompanionStatus).catch(() => {});
-  const snoozed = status && status.snoozedUntil > now ? status.snoozedUntil : 0;
-  const focusLeft = status && status.focusUntil > now ? Math.ceil((status.focusUntil - now) / MIN) : 0;
-  const setReminders = (change: Partial<typeof settings>) => updateSettings((s) => ({ ...s, companion: { ...s.companion, ...change } })).catch(() => {});
-  const chooseAwake = (minutes: number | null) => {
-    setAwake(minutes).then(setAwakeState).catch(() => {});
-    setAwakeMenu(false);
-  };
 
   return (
     <div className="companion-card">
@@ -191,78 +184,14 @@ export function CompanionCard({ mood, reduced, usage, learned, persona }: { mood
           <Stat label={t.sessions} value={status ? String(status.focusSessions) : "–"} />
         </dl>
 
-        <div className="companion-actions">
-          {focusLeft > 0 ? (
-            <button className="nudge-button nudge-button--main" onClick={stop(() => apply(focusCompanion(0)))}>
-              {t.focusLeft(focusLeft)} ✕
-            </button>
-          ) : (
-            <>
-              <button className="nudge-button nudge-button--main" onClick={stop(() => apply(focusCompanion(25)))}>
-                {t.focus(25)}
-              </button>
-              <button className="nudge-button" onClick={stop(() => apply(focusCompanion(50)))}>
-                {t.focus(50)}
-              </button>
-            </>
-          )}
-          <button className="nudge-button" onClick={stop(() => apply(companionBreakDone()))}>
-            {t.tookBreak}
-          </button>
-        </div>
-
-        <div className="companion-reminders">
-          {awakeMenu ? (
-            <>
-              {AWAKE_CHOICES.map((m) => (
-                <button key={m} className="companion-chip" onClick={stop(() => chooseAwake(m))}>
-                  {m === 0 ? t.awake.forever : m < 60 ? `${m}′` : `${m / 60} h`}
-                </button>
-              ))}
-              {awake.on && (
-                <button className="companion-chip" onClick={stop(() => chooseAwake(null))}>
-                  {t.awake.off}
-                </button>
-              )}
-            </>
-          ) : (
-            <button className={`companion-chip ${awake.on ? "companion-chip--on" : ""}`} aria-pressed={awake.on} onClick={stop(() => setAwakeMenu(true))}>
-              <AwakeGlyph /> {awake.on ? (awake.until ? t.awake.until(time(awake.until)) : t.awake.always) : t.awake.label}
-            </button>
-          )}
-        </div>
-
-        <div className="companion-reminders">
-          {snoozed ? (
-            <button className="companion-chip companion-chip--on" title={t.unsnooze} onClick={stop(() => apply(unsnoozeCompanion()))}>
-              {t.snoozedUntil(time(snoozed))} ✕
-            </button>
-          ) : (
-            <>
-              <button className={`companion-chip ${settings.nudges ? "companion-chip--on" : ""}`} aria-pressed={settings.nudges} onClick={stop(() => setReminders({ nudges: !settings.nudges }))}>
-                {t.reminders}
-              </button>
-              {settings.nudges &&
-                INTERVALS.map((m) => (
-                  <button key={m} className={`companion-chip ${settings.nudgeMinutes === m ? "companion-chip--on" : ""}`} aria-pressed={settings.nudgeMinutes === m} onClick={stop(() => setReminders({ nudgeMinutes: m }))}>
-                    {m}′
-                  </button>
-                ))}
-              {settings.nudges && (
-                <button className="companion-chip" onClick={stop(() => apply(snoozeCompanion(60)))}>
-                  {t.snoozeFor(t.snooze60)}
-                </button>
-              )}
-            </>
-          )}
-        </div>
+        <TodayApps />
       </div>
 
       <div className="companion-pane">
         <div className="companion-panes" role="tablist">
           {(["note", "reminders", "usage", "week"] as const).map((p) => (
             <button key={p} role="tab" aria-selected={pane === p} className={`companion-pane-tab ${pane === p ? "companion-pane-tab--on" : ""}`} onClick={stop(() => setPane(p))}>
-              {p === "note" ? t.note : p === "reminders" ? `${t.remindersTab}${reminders.length ? ` · ${reminders.length}` : ""}` : p === "usage" ? t.usage.tab : t.week.tab}
+              {p === "note" ? t.noteTab : p === "reminders" ? `${t.remindersTab}${reminders.length ? ` ${reminders.length}` : ""}` : p === "usage" ? t.usage.tab : t.week.tab}
             </button>
           ))}
         </div>
@@ -543,5 +472,233 @@ function WeekPane({ learned, name }: { learned: Learned; name: string }) {
         {insights.length ? `${t.learned(name)} ${insights.join(" · ")}` : t.learning(name, learned.days)}
       </p>
     </div>
+  );
+}
+
+/** Today's apps: what is in front now, and the ones that had your time. */
+function TodayApps() {
+  const t = useT().companion;
+  const { activity } = useCompanionRuntime();
+  const [apps, setApps] = useState<[string, number][]>([]);
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      getHistory(1)
+        .then(([day]) => {
+          if (!live || !day || day.date !== dateKey(new Date())) return;
+          const merged = new Map<string, number>();
+          for (const [exe, ms] of Object.entries(day.apps)) if (exe !== "other") merged.set(appName(exe), (merged.get(appName(exe)) ?? 0) + ms);
+          setApps([...merged].sort((a, b) => b[1] - a[1]).slice(0, 4));
+        })
+        .catch(() => {});
+    read();
+    const timer = setInterval(read, REFRESH_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, []);
+  const top = apps[0]?.[1] ?? 1;
+  return (
+    <div className="companion-apps">
+      <span className="companion-apps-now">{activity ? t.now(activity.app) : t.appsToday}</span>
+      {apps.length === 0 && <span className="companion-empty">{t.noApps}</span>}
+      {apps.map(([app, ms]) => (
+        <div key={app} className="companion-app">
+          <span className="companion-app-name">{app}</span>
+          <span className="companion-bar">
+            <span className="companion-bar-fill companion-bar-fill--low" style={{ transform: `scaleX(${ms / top})` }} />
+          </span>
+          <span className="companion-app-time">{formatSpan(ms)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Every tool in one place: focus, breaks, keep awake, clean up, night light, unsaved work. */
+export function ToolsPanel() {
+  const t = useT().companion;
+  const settings = useSettings().companion;
+  const { awake } = useCompanionRuntime();
+  const status = useLiveStatus();
+  const [awakeMenu, setAwakeMenu] = useState(false);
+  const now = Date.now();
+  const apply = (call: Promise<CompanionStatus>) => call.then(setCompanionStatus).catch(() => {});
+  const snoozed = status && status.snoozedUntil > now ? status.snoozedUntil : 0;
+  const focusLeft = status && status.focusUntil > now ? Math.ceil((status.focusUntil - now) / MIN) : 0;
+  const setReminders = (change: Partial<typeof settings>) => updateSettings((s) => ({ ...s, companion: { ...s.companion, ...change } })).catch(() => {});
+  const chooseAwake = (minutes: number | null) => {
+    setAwake(minutes).then(setAwakeState).catch(() => {});
+    setAwakeMenu(false);
+  };
+
+  const [unsaved, setUnsaved] = useState<string[] | null>(null);
+  return (
+    <div className="companion-tools">
+      <section className="companion-tool">
+        <h4>{t.tools.focus}</h4>
+        <div className="companion-actions">
+          {focusLeft > 0 ? (
+            <button className="nudge-button nudge-button--main" onClick={stop(() => apply(focusCompanion(0)))}>
+              {t.focusLeft(focusLeft)} ✕
+            </button>
+          ) : (
+            <>
+              <button className="nudge-button nudge-button--main" onClick={stop(() => apply(focusCompanion(25)))}>
+                {t.focus(25)}
+              </button>
+              <button className="nudge-button" onClick={stop(() => apply(focusCompanion(50)))}>
+                {t.focus(50)}
+              </button>
+            </>
+          )}
+          <button className="nudge-button" onClick={stop(() => apply(companionBreakDone()))}>
+            {t.tookBreak}
+          </button>
+        </div>
+
+        <div className="companion-reminders">
+          {awakeMenu ? (
+            <>
+              {AWAKE_CHOICES.map((m) => (
+                <button key={m} className="companion-chip" onClick={stop(() => chooseAwake(m))}>
+                  {m === 0 ? t.awake.forever : m < 60 ? `${m}′` : `${m / 60} h`}
+                </button>
+              ))}
+              {awake.on && (
+                <button className="companion-chip" onClick={stop(() => chooseAwake(null))}>
+                  {t.awake.off}
+                </button>
+              )}
+            </>
+          ) : (
+            <button className={`companion-chip ${awake.on ? "companion-chip--on" : ""}`} aria-pressed={awake.on} onClick={stop(() => setAwakeMenu(true))}>
+              <AwakeGlyph /> {awake.on ? (awake.until ? t.awake.until(time(awake.until)) : t.awake.always) : t.awake.label}
+            </button>
+          )}
+        </div>
+
+        <div className="companion-reminders">
+          {snoozed ? (
+            <button className="companion-chip companion-chip--on" title={t.unsnooze} onClick={stop(() => apply(unsnoozeCompanion()))}>
+              {t.snoozedUntil(time(snoozed))} ✕
+            </button>
+          ) : (
+            <>
+              <button className={`companion-chip ${settings.nudges ? "companion-chip--on" : ""}`} aria-pressed={settings.nudges} onClick={stop(() => setReminders({ nudges: !settings.nudges }))}>
+                {t.reminders}
+              </button>
+              {settings.nudges &&
+                INTERVALS.map((m) => (
+                  <button key={m} className={`companion-chip ${settings.nudgeMinutes === m ? "companion-chip--on" : ""}`} aria-pressed={settings.nudgeMinutes === m} onClick={stop(() => setReminders({ nudgeMinutes: m }))}>
+                    {m}′
+                  </button>
+                ))}
+              {settings.nudges && (
+                <button className="companion-chip" onClick={stop(() => apply(snoozeCompanion(60)))}>
+                  {t.snoozeFor(t.snooze60)}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+
+      </section>
+      <section className="companion-tool">
+        <CleanTool />
+      </section>
+      <section className="companion-tool">
+        <h4>{t.tools.more}</h4>
+        <div className="companion-reminders">
+          <button className="companion-chip" onClick={stop(() => openNightLight().catch(() => {}))}>
+            {t.tools.nightLight}
+          </button>
+          <button className="companion-chip" onClick={stop(() => getUnsaved().then(setUnsaved).catch(() => setUnsaved([])))}>
+            {t.tools.unsaved}
+          </button>
+        </div>
+        {unsaved && <p className="companion-empty">{unsaved.length ? t.unsaved.text(unsaved.join(", ")) : t.tools.allSaved}</p>}
+      </section>
+    </div>
+  );
+}
+
+const gb = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`);
+
+/** Clean up: scans first, shows sizes, cleans only what is ticked. */
+function CleanTool() {
+  const t = useT().companion.tools;
+  const [items, setItems] = useState<CleanItem[] | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState<"scan" | "clean" | null>(null);
+  const [freed, setFreed] = useState<number | null>(null);
+  const scan = () => {
+    setBusy("scan");
+    setFreed(null);
+    scanClean()
+      .then((found) => {
+        setItems(found);
+        setPicked(new Set(found.filter((i) => i.safe && i.bytes > 0).map((i) => i.id)));
+      })
+      .catch(() => setItems([]))
+      .finally(() => setBusy(null));
+  };
+  const run = () => {
+    setBusy("clean");
+    clean([...picked])
+      .then((r) => {
+        setFreed(r.freed);
+        setItems(null);
+      })
+      .catch(() => {})
+      .finally(() => setBusy(null));
+  };
+  const total = (items ?? []).filter((i) => picked.has(i.id)).reduce((n, i) => n + i.bytes, 0);
+  return (
+    <>
+      <h4>{t.clean}</h4>
+      {!items && (
+        <div className="companion-reminders">
+          <button className="companion-chip companion-chip--on" disabled={busy !== null} onClick={stop(scan)}>
+            {busy === "scan" ? t.scanning : t.scan}
+          </button>
+          {freed !== null && <span className="companion-empty">{t.freed(gb(freed))}</span>}
+        </div>
+      )}
+      {items && (
+        <div className="companion-clean">
+          {items.map((i) => (
+            <label key={i.id} className="companion-clean-row" onClick={(e) => e.stopPropagation()}>
+              <input
+                type="checkbox"
+                checked={picked.has(i.id)}
+                disabled={i.bytes === 0}
+                onChange={(e) => {
+                  const next = new Set(picked);
+                  if (e.target.checked) next.add(i.id);
+                  else next.delete(i.id);
+                  setPicked(next);
+                }}
+              />
+              <span>
+                {t.kinds[i.id as keyof typeof t.kinds] ?? i.id}
+                {i.needsClosed ? ` · ${t.closeFirst(i.needsClosed)}` : ""}
+              </span>
+              <span>{gb(i.bytes)}</span>
+            </label>
+          ))}
+          <div className="companion-reminders">
+            <button className="companion-chip companion-chip--on" disabled={busy !== null || total === 0} onClick={stop(run)}>
+              {busy === "clean" ? t.cleaning : t.cleanNow(gb(total))}
+            </button>
+            <button className="companion-chip" onClick={stop(() => setItems(null))}>
+              {t.cancel}
+            </button>
+          </div>
+          <span className="companion-empty companion-empty--small">{t.never}</span>
+        </div>
+      )}
+    </>
   );
 }

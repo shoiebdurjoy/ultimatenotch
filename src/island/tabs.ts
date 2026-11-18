@@ -25,6 +25,8 @@ export const TABS: readonly TabDef[] = [
   { id: "clipboard", when: "content", hideable: true },
   /** Offered while the companion is on (its count is 1 then). */
   { id: "companion", when: "content", hideable: true },
+  /** The companion's tools: focus, clean up, keep awake… */
+  { id: "tools", when: "content", hideable: true },
 ];
 
 /**
