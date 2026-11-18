@@ -16,8 +16,10 @@ mod language;
 mod launcher;
 mod media;
 mod network;
+mod network_watch;
 mod notifications;
 mod peeks;
+mod presence;
 mod process;
 mod share;
 mod sound;
@@ -49,10 +51,15 @@ pub use launcher::{
 };
 pub use media::start_media;
 pub use network::lan_addresses;
+pub use network_watch::{internet_online, start_network_watch};
 pub use notifications::{
     dismiss_notification, launch_app, notifications_quiet, start_notification_watch,
 };
 pub use peeks::start_peek_watch;
+pub use presence::{
+    capture_in_use, cpu_times, foreground_app, hold_awake, input_idle_ms, memory_load,
+    system_disk_free, window_titles,
+};
 pub use process::{lower_thread_priority, start_in_terminal, wait_for_process_exit};
 pub use share::share_files;
 pub use sound::play_system_sound;

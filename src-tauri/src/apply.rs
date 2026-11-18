@@ -60,6 +60,9 @@ pub fn changed(app: &AppHandle, previous: &Settings, now: &Settings) {
     if previous.notifications.enabled && !now.notifications.enabled {
         notifications::clear_all(app);
     }
+    if previous.companion != now.companion {
+        crate::companion::wake();
+    }
     if previous.shelf.keep != now.shelf.keep {
         shelf::persist(app);
     }

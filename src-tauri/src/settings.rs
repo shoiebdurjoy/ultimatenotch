@@ -33,6 +33,7 @@ pub struct Settings {
     pub clipboard: Clipboard,
     pub peeks: Peeks,
     pub shelf: Shelf,
+    pub companion: Companion,
 }
 
 impl Default for Settings {
@@ -49,6 +50,7 @@ impl Default for Settings {
             clipboard: Clipboard::default(),
             peeks: Peeks::default(),
             shelf: Shelf::default(),
+            companion: Companion::default(),
         }
     }
 }
@@ -288,6 +290,70 @@ pub struct Shelf {
     pub keep: bool,
 }
 
+/// The desktop companion: a small orb in the resting pill whose mood follows
+/// what is going on (music, agents, the hour). Off by default: nothing of it
+/// runs until it is turned on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Companion {
+    pub enabled: bool,
+    /// Gentle break nudges (stretch, water, eyes) after a long stretch of work.
+    pub nudges: bool,
+    /// Minutes of work without a break before a nudge.
+    pub nudge_minutes: u32,
+    /// Says when the internet drops, and when it is back.
+    pub network: bool,
+    /// Rings again for an agent left waiting while you are elsewhere.
+    pub agent_reminders: bool,
+    /// Warns as an AI's usage limit gets close.
+    pub usage_alerts: bool,
+    /// Good morning, and a word on late nights.
+    pub greetings: bool,
+    /// The day's summary in the evening, the week's review on Sunday.
+    pub summaries: bool,
+    /// Bedtime, minutes after midnight: winding down 30 min before. None: off.
+    pub bedtime: Option<u32>,
+    /// A word when the processor, memory or system drive stays near full.
+    pub health: bool,
+    /// Asks "still on purpose?" after a long time in a distracting app or site.
+    pub app_check: bool,
+    pub app_check_minutes: u32,
+    /// What counts as distracting: words found in an app's name or window title.
+    pub distractions: Vec<String>,
+    /// In the evening, suggests Windows' Night light.
+    pub night_light: bool,
+}
+
+impl Default for Companion {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            nudges: true,
+            nudge_minutes: 60,
+            network: true,
+            agent_reminders: true,
+            usage_alerts: true,
+            greetings: true,
+            summaries: true,
+            bedtime: None,
+            health: true,
+            app_check: true,
+            app_check_minutes: 45,
+            distractions: [
+                "youtube",
+                "instagram",
+                "facebook",
+                "tiktok",
+                "netflix",
+                "reddit",
+            ]
+            .map(String::from)
+            .to_vec(),
+            night_light: true,
+        }
+    }
+}
+
 /// The island's tabs: in which order, and which are hidden. Ids are
 /// strings: one this version does not know (from a newer one) is kept, not
 /// dropped. An empty order is the default one.
@@ -347,6 +413,11 @@ impl Settings {
         self.version = VERSION;
         self.media.lyrics_offset_ms = self.media.lyrics_offset_ms.clamp(-5000, 5000);
         self.calendar.remind_minutes = self.calendar.remind_minutes.clamp(1, 60);
+        self.companion.nudge_minutes = self.companion.nudge_minutes.clamp(20, 180);
+        self.companion.app_check_minutes = self.companion.app_check_minutes.clamp(10, 240);
+        self.companion.bedtime = self.companion.bedtime.filter(|m| *m < 24 * 60);
+        self.companion.distractions.retain(|w| !w.trim().is_empty());
+        self.companion.distractions.truncate(30);
         self
     }
 }

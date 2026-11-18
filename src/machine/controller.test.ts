@@ -231,3 +231,16 @@ describe("dropping files", () => {
     expect(types()).toEqual(["drag.enter", "drag.drop", "hover.start"]);
   });
 });
+
+describe("peek filter", () => {
+  it("drops the peeks it refuses, and shows them all again once cleared", () => {
+    controller.setPeekFilter((id) => !id.startsWith("system:"));
+    controller.showPeek("system:volume");
+    expect(types()).toEqual([]);
+    controller.showPeek("agents");
+    expect(types()).toEqual(["peek.show"]);
+    controller.setPeekFilter(null);
+    controller.showPeek("system:volume");
+    expect(types()).toEqual(["peek.show", "peek.show"]);
+  });
+});

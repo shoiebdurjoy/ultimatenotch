@@ -63,6 +63,8 @@ import { startAgents, useAgentSessions, useAgentsUsage } from "../modules/agents
 import { listen } from "@tauri-apps/api/event";
 import { agentSound, connectClaude, onAgentsOffer, type AgentSession, type AgentUsage } from "../ipc/agents";
 import { updateSettings } from "../settings/store";
+import { COMPANION_PEEK, useCompanion } from "../modules/companion/useCompanion";
+import { COMPANION_CARD_SIZE } from "../modules/companion/format";
 import { BIRTH_IMPACT_MS, DURATIONS, REGION_HOLD_MS } from "./springs";
 import "./island.css";
 
@@ -130,6 +132,12 @@ function viewFor(
   agents: AgentsView,
   hasMedia: boolean,
   onLauncherRows: (rows: number) => void,
+  /** The resting pill's content, when a module (the companion) dresses it. */
+  idle: ReactNode = <IdleClock />,
+  /** What the companion says, when it speaks. */
+  nudge: ReactNode = null,
+  /** The companion's open card. */
+  card: ReactNode = null,
 ): { key: string; content: ReactNode } {
   const { tab, dragging, peekId, welcome, timer, timerSet } = state;
   switch (surface) {
@@ -138,7 +146,7 @@ function viewFor(
     case "hidden":
       return { key: surface, content: null };
     case "idle":
-      return { key: surface, content: <IdleClock /> };
+      return { key: surface, content: idle };
     case "activity":
       if (welcome) return { key: "activity:welcome", content: <WelcomePill /> };
       if (timer) return { key: "activity:timer", content: <TimerActivity /> };
@@ -159,6 +167,7 @@ function viewFor(
       if (peekId?.startsWith(SYSTEM_PEEK_PREFIX)) return { key: `peek:${peekId}`, content: <SystemPeekView /> };
       if (peekId === CALENDAR_PEEK) return { key: "peek:calendar", content: calendar.meeting ? <CalendarPeek event={calendar.meeting} /> : null };
       if (peekId === AGENTS_PEEK) return { key: "peek:agents", content: agents.peek ? <AgentsPeek session={agents.peek} /> : null };
+      if (peekId === COMPANION_PEEK) return { key: "peek:companion", content: nudge };
       if (peekId === AGENTS_OFFER_PEEK) return { key: "peek:agents-offer", content: agents.offer ? <AgentsOffer {...agents.offer} /> : null };
       return { key: "peek:media", content: <MediaPeek /> };
     case "expanded":
@@ -175,6 +184,7 @@ function viewFor(
       }
       if (tab === "shelf") return { key: "expanded:shelf", content: <ShelfView dragging={dragging} /> };
       if (tab === "clipboard") return { key: "expanded:clipboard", content: <ClipboardView /> };
+      if (tab === "companion") return { key: "expanded:companion", content: card };
       if (tab === "notifications") return { key: "expanded:notifications", content: <NotificationsView /> };
       if (tab === "controls") return { key: "expanded:controls", content: <ControlsView /> };
       if (welcome) return { key: "expanded:welcome", content: <WelcomeTour /> };
@@ -473,6 +483,7 @@ export function Island() {
     notifications: notifItems.length,
     calendar: coming.length,
     agents: agentSessions.length + agentsUsage.length,
+    companion: settings.companion.enabled ? 1 : 0,
   };
   /** The open island is at least as wide as its tab bar (the tabs, and the settings at the end). */
   const tabsWidth = (counts: Partial<Record<Tab, number>>) =>
@@ -482,7 +493,7 @@ export function Island() {
   // terminal): hovering them must not open the island under the pointer.
   const agentsButtons =
     (surface === "activity" && agentsShown && Boolean(agentLead?.session.request)) ||
-    (surface === "peek" && (state.peek?.id === AGENTS_PEEK || state.peek?.id === AGENTS_OFFER_PEEK));
+    (surface === "peek" && (state.peek?.id === AGENTS_PEEK || state.peek?.id === AGENTS_OFFER_PEEK || state.peek?.id === COMPANION_PEEK));
   const openOnHover = settings.general.openOnHover && !agentsButtons;
   useEffect(() => controller.setOpenOnHover(openOnHover), [controller, openOnHover]);
 
@@ -522,6 +533,24 @@ export function Island() {
     return () => clearTimeout(timer);
   }, [roomy]);
 
+  // The companion: its orb in the resting pill, what it says, its card and focus mode.
+  const companion = useCompanion({
+    controller,
+    dispatch,
+    reduced: reducedMotion,
+    playing: Boolean(media.state?.playing),
+    sessions: agentSessions,
+    usage: agentsUsage,
+    events: calendarEvents,
+  });
+  const companionOn = companion.on;
+
+  // A click on the resting pill with the companion opens its card.
+  const pressIsland = () => {
+    controller.press();
+    if (companionOn && surface === "idle") dispatch({ type: "tab.select", tab: "companion" });
+  };
+
   const lyrics = useLyrics(media.state);
   const hasMedia = Boolean(media.state);
   // The controls are always offered: the open panel always has its tabs.
@@ -529,6 +558,7 @@ export function Island() {
   useControlsRefresh(surface === "expanded", surface === "expanded" && state.tab === "controls");
   let size = mediaSize(surface, media.state, lyricsKind(lyrics));
   if (surface === "peek" && state.peek?.id.startsWith(SYSTEM_PEEK_PREFIX)) size = systemPeekSize(systemPeek);
+  if (surface === "idle" && companion.idleSize) size = companion.idleSize;
   if (surface === "launcher") size = launcherSize(launcherRows);
   if (surface === "activity" && welcoming) size = WELCOME_PILL_SIZE;
   if (surface === "activity" && timing) size = TIMER_ACTIVITY_SIZE;
@@ -537,6 +567,7 @@ export function Island() {
   if (surface === "activity" && agentsShown && agentLead) size = agentLead.session.request ? requestSize(agentLead.session) : AGENTS_ACTIVITY_SIZE;
   if (surface === "peek" && state.peek?.id === AGENTS_PEEK) size = AGENTS_PEEK_SIZE;
   if (surface === "peek" && state.peek?.id === AGENTS_OFFER_PEEK) size = AGENTS_OFFER_SIZE;
+  if (surface === "peek" && state.peek?.id === COMPANION_PEEK) size = companion.noticeSize;
   if (surface === "expanded") {
     const [w, h, r] =
       state.tab === "mirror"
@@ -545,6 +576,8 @@ export function Island() {
         ? agendaSize(byDay(coming, Date.now()).length, coming.length)
         : state.tab === "agents"
         ? agentsPanel.size
+        : state.tab === "companion"
+        ? COMPANION_CARD_SIZE
         : state.tab === "timer"
         ? timerPanelSize(timer)
         : state.tab === "shelf"
@@ -586,6 +619,9 @@ export function Island() {
     },
     hasMedia,
     setLauncherRows,
+    companion.idle,
+    companion.notice,
+    companion.card,
   );
   const content = risen ? view.content : null;
   const ease = [0.33, 1, 0.68, 1] as const;
@@ -600,7 +636,7 @@ export function Island() {
         reducedMotion={reducedMotion}
         onPointerEnter={controller.pointerEnter}
         onPointerLeave={controller.pointerLeave}
-        onPress={controller.press}
+        onPress={pressIsland}
       >
         <AnimatePresence initial={false}>
           {showTabs && (
@@ -616,7 +652,7 @@ export function Island() {
                 tab={state.tab}
                 hasMedia={hasMedia}
                 counts={tabCounts}
-                badges={{ agents: agentSessions.filter(needsYou).length }}
+                badges={{ agents: agentSessions.filter(needsYou).length, companion: 0 }}
                 order={settings.tabs.order}
                 hidden={settings.tabs.hidden}
                 onSelect={(tab) => dispatch({ type: "tab.select", tab })}

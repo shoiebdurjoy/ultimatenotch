@@ -19,7 +19,7 @@ import { tabFace } from "../island/TabBar";
 const ignore = () => {};
 const REPO = "https://github.com/quierapro/quiera-island";
 
-type Section = "general" | "tabs" | "calendar" | "agents" | "launcher" | "media" | "notifications" | "clipboard" | "peeks" | "about";
+type Section = "general" | "tabs" | "calendar" | "agents" | "launcher" | "media" | "notifications" | "clipboard" | "companion" | "peeks" | "about";
 
 const SECTIONS: { id: Section; icon: ReactNode }[] = [
   { id: "general", icon: <Icon d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4 12h2m12 0h2M12 4v2m0 12v2M6.3 6.3l1.4 1.4m8.6 8.6 1.4 1.4m0-11.4-1.4 1.4m-8.6 8.6-1.4 1.4" /> },
@@ -30,6 +30,7 @@ const SECTIONS: { id: Section; icon: ReactNode }[] = [
   { id: "media", icon: <Icon d="M9 18V6l11-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /> },
   { id: "notifications", icon: <Icon d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15l1.5-2ZM10 20.5a2.2 2.2 0 0 0 4 0" /> },
   { id: "clipboard", icon: <Icon d="M8.5 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1.5M9 4h6v3H9V4Z" /> },
+  { id: "companion", icon: <Icon d="M12 20a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm-2.5-7.5h.01m5 0h.01M9.5 16c1.4 1 3.6 1 5 0" /> },
   { id: "peeks", icon: <Icon d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Zm9 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" /> },
   { id: "about", icon: <Icon d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-5v-5m0-3h.01" /> },
 ];
@@ -692,6 +693,90 @@ function Clipboard({ settings, save }: { settings: Settings; save: ReturnType<ty
   );
 }
 
+function Companion({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
+  const t = useT().settings.companion;
+  const c = settings.companion;
+  const set = (change: Partial<Settings["companion"]>) => save((s) => ({ ...s, companion: { ...s.companion, ...change } }));
+  return (
+    <>
+      <Group title={t.companion}>
+        <Row title={t.enabled} description={t.enabledHint}>
+          <Toggle label={t.enabledLabel} on={c.enabled} onChange={(enabled) => set({ enabled })} />
+        </Row>
+      </Group>
+      <Group title={t.care}>
+        <Row title={t.nudges} description={t.nudgesHint}>
+          <Toggle label={t.nudgesLabel} on={c.nudges} disabled={!c.enabled} onChange={(nudges) => set({ nudges })} />
+        </Row>
+        <Row title={t.every} description={t.everyHint}>
+          <Choice
+            value={String(c.nudgeMinutes)}
+            disabled={!c.enabled || !c.nudges}
+            onChange={(v) => set({ nudgeMinutes: Number(v) })}
+            options={["30", "45", "60", "90"].map((v) => ({ value: v, label: t.minutes(Number(v)) }))}
+          />
+        </Row>
+      </Group>
+      <Group title={t.day}>
+        <Row title={t.greetings} description={t.greetingsHint}>
+          <Toggle label={t.greetings} on={c.greetings} disabled={!c.enabled} onChange={(greetings) => set({ greetings })} />
+        </Row>
+        <Row title={t.summaries} description={t.summariesHint}>
+          <Toggle label={t.summaries} on={c.summaries} disabled={!c.enabled} onChange={(summaries) => set({ summaries })} />
+        </Row>
+        <Row title={t.bedtime} description={t.bedtimeHint}>
+          <Choice
+            value={c.bedtime === null ? "off" : String(c.bedtime)}
+            disabled={!c.enabled}
+            onChange={(v) => set({ bedtime: v === "off" ? null : Number(v) })}
+            options={[
+              { value: "off", label: t.off },
+              ...[22 * 60, 23 * 60, 0, 60].map((m) => ({ value: String(m), label: `${String(Math.floor(m / 60)).padStart(2, "0")}:00` })),
+            ]}
+          />
+        </Row>
+        <Row title={t.nightLight} description={t.nightLightHint}>
+          <Toggle label={t.nightLight} on={c.nightLight} disabled={!c.enabled} onChange={(nightLight) => set({ nightLight })} />
+        </Row>
+        <Row title={t.health} description={t.healthHint}>
+          <Toggle label={t.health} on={c.health} disabled={!c.enabled} onChange={(health) => set({ health })} />
+        </Row>
+        <Row title={t.appCheck} description={t.appCheckHint}>
+          <Toggle label={t.appCheck} on={c.appCheck} disabled={!c.enabled} onChange={(appCheck) => set({ appCheck })} />
+        </Row>
+        <Row title={t.appCheckAfter} description={t.appCheckAfterHint}>
+          <Choice
+            value={String(c.appCheckMinutes)}
+            disabled={!c.enabled || !c.appCheck}
+            onChange={(v) => set({ appCheckMinutes: Number(v) })}
+            options={["30", "45", "60"].map((v) => ({ value: v, label: t.minutes(Number(v)) }))}
+          />
+        </Row>
+        <Row title={t.distractions} description={t.distractionsHint}>
+          <input
+            className="text-input"
+            key={c.distractions.join(",")}
+            defaultValue={c.distractions.join(", ")}
+            disabled={!c.enabled || !c.appCheck}
+            onBlur={(e) => set({ distractions: e.target.value.split(",").map((w) => w.trim()).filter(Boolean).slice(0, 30) })}
+          />
+        </Row>
+      </Group>
+      <Group title={t.alerts}>
+        <Row title={t.network} description={t.networkHint}>
+          <Toggle label={t.network} on={c.network} disabled={!c.enabled} onChange={(network) => set({ network })} />
+        </Row>
+        <Row title={t.agentReminders} description={t.agentRemindersHint}>
+          <Toggle label={t.agentReminders} on={c.agentReminders} disabled={!c.enabled} onChange={(agentReminders) => set({ agentReminders })} />
+        </Row>
+        <Row title={t.usageAlerts} description={t.usageAlertsHint}>
+          <Toggle label={t.usageAlerts} on={c.usageAlerts} disabled={!c.enabled} onChange={(usageAlerts) => set({ usageAlerts })} />
+        </Row>
+      </Group>
+    </>
+  );
+}
+
 function Peeks({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
   const t = useT().settings.peeks;
   const p = settings.peeks;
@@ -904,6 +989,7 @@ export function SettingsApp() {
             {section === "media" && <Media settings={settings} save={save} />}
             {section === "notifications" && <Notifications settings={settings} save={save} />}
             {section === "clipboard" && <Clipboard settings={settings} save={save} />}
+            {section === "companion" && <Companion settings={settings} save={save} />}
             {section === "peeks" && <Peeks settings={settings} save={save} />}
             {section === "about" && <About settings={settings} save={save} />}
           </motion.div>

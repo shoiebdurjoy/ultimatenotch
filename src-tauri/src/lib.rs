@@ -3,6 +3,7 @@ mod agents_phone;
 mod apply;
 mod calendar;
 mod clipboard;
+mod companion;
 mod controls;
 mod files;
 mod i18n;
@@ -139,6 +140,7 @@ pub fn run() {
             updates::start(app.handle());
             calendar::start(app.handle());
             agents::start(app.handle());
+            companion::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -176,6 +178,22 @@ pub fn run() {
             island::island_shortcut_held,
             island::island_shortcut_recording,
             system::get_fullscreen,
+            companion::companion_status,
+            companion::companion_snooze,
+            companion::companion_unsnooze,
+            companion::companion_break_done,
+            companion::companion_note_get,
+            companion::companion_focus,
+            companion::companion_night_light,
+            companion::unsaved::companion_unsaved,
+            companion::history::companion_history,
+            companion::history::companion_agent_done,
+            companion::companion_awake,
+            companion::companion_awake_state,
+            companion::reminders::companion_reminders,
+            companion::reminders::companion_remind,
+            companion::reminders::companion_reminder_remove,
+            companion::companion_note_set,
             media::get_media,
             media::media_play_pause,
             media::media_select,

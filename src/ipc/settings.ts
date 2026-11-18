@@ -48,6 +48,8 @@ export interface Settings {
   clipboard: { enabled: boolean };
   peeks: { power: boolean; audioDevice: boolean; bluetooth: boolean; capsLock: boolean; volume: boolean };
   shelf: { keep: boolean };
+  /** The desktop companion: an orb in the resting pill whose mood follows what happens. */
+  companion: { enabled: boolean; nudges: boolean; nudgeMinutes: number; network: boolean; agentReminders: boolean; usageAlerts: boolean; greetings: boolean; summaries: boolean; bedtime: number | null; health: boolean; appCheck: boolean; appCheckMinutes: number; distractions: string[]; nightLight: boolean };
 }
 
 /** Mirrors `MonitorInfo` in `src-tauri/src/island/mod.rs`. */
@@ -71,6 +73,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clipboard: { enabled: true },
   peeks: { power: true, audioDevice: true, bluetooth: true, capsLock: true, volume: true },
   shelf: { keep: false },
+  companion: { enabled: false, nudges: true, nudgeMinutes: 60, network: true, agentReminders: true, usageAlerts: true, greetings: true, summaries: true, bedtime: null, health: true, appCheck: true, appCheckMinutes: 45, distractions: ["youtube", "instagram", "facebook", "tiktok", "netflix", "reddit"], nightLight: true },
 };
 
 /**

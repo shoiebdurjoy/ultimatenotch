@@ -11,6 +11,9 @@ import { primeChime } from "../timer/chime";
 import { startTimer } from "../timer/store";
 import { TimerIcon } from "../timer/TimerViews";
 import { compose, MAX_ROWS, type Result } from "./results";
+import { addReminder } from "../../ipc/companion";
+import { useSettings } from "../../settings/store";
+import { CompanionIcon } from "../companion/Orb";
 import { localeOf, useLang, useT } from "../../i18n";
 import "./launcher.css";
 
@@ -141,6 +144,18 @@ function Row({ result, selected, copied, agentMissing = false }: { result: Resul
           <span className="launch-hint">{selected ? t.open : "Quiera"}</span>
         </>
       );
+    case "reminder":
+      return (
+        <>
+          <span className="launch-icon launch-icon--glyph">
+            <CompanionIcon size={18} />
+          </span>
+          <span className="launch-title">
+            {messages.companion.reminder.launch} <strong>{result.text}</strong>
+          </span>
+          <span className="launch-hint">{selected ? t.start : new Date(result.at).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span>
+        </>
+      );
     case "agent":
       return (
         <>
@@ -231,7 +246,8 @@ export function Launcher({ onRows }: { onRows(rows: number): void }) {
   }, []);
 
   const fileHits = files.query === query.trim() ? files.hits : [];
-  const list = useMemo(() => compose(query, apps, fileHits, usage), [query, apps, fileHits, usage]);
+  const reminders = useSettings().companion.enabled;
+  const list = useMemo(() => compose(query, apps, fileHits, usage, reminders), [query, apps, fileHits, usage, reminders]);
   useEffect(() => onRows(list.length), [list.length, onRows]);
   useEffect(() => {
     setSelected(0);
@@ -266,6 +282,11 @@ export function Launcher({ onRows }: { onRows(rows: number): void }) {
       case "settings":
         openSettings()
           .then(() => closeLauncher(false))
+          .catch(ignore);
+        break;
+      case "reminder":
+        addReminder(result.text, result.at)
+          .then(() => closeLauncher(true))
           .catch(ignore);
         break;
       case "agent":

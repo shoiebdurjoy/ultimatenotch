@@ -54,6 +54,44 @@ pub fn launch_app(_app_id: &str) -> Result<(), String> {
     Err("not implemented on this platform yet".into())
 }
 
+/// Not known on this platform: the companion counts no input.
+pub fn input_idle_ms() -> Option<u64> {
+    None
+}
+
+pub fn capture_in_use() -> bool {
+    false
+}
+
+pub fn hold_awake(_on: bool) {}
+
+pub fn foreground_app() -> Option<super::ForegroundApp> {
+    None
+}
+
+pub fn cpu_times() -> Option<(u64, u64)> {
+    None
+}
+
+pub fn memory_load() -> Option<u32> {
+    None
+}
+
+pub fn system_disk_free() -> Option<u64> {
+    None
+}
+
+pub fn window_titles() -> Vec<String> {
+    Vec::new()
+}
+
+/// Not watched on this platform: always said online, never a change.
+pub fn internet_online() -> bool {
+    true
+}
+
+pub fn start_network_watch(_changed: impl Fn() + Send + Sync + 'static) {}
+
 pub fn notifications_quiet() -> bool {
     false
 }

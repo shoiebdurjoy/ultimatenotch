@@ -10,6 +10,7 @@ import { TimerIcon } from "../modules/timer/TimerViews";
 import { CalendarIcon } from "../modules/calendar/CalendarViews";
 import { MirrorIcon } from "../modules/mirror/MirrorView";
 import { AgentsIcon } from "../modules/agents/AgentsViews";
+import { CompanionIcon } from "../modules/companion/Orb";
 import { useT, type Messages } from "../i18n";
 import { orderTabs, tabShown } from "./tabs";
 import { openSettings } from "../ipc/settings";
@@ -48,6 +49,8 @@ export function tabFace(id: Tab, labels: Messages["tabs"], hasMedia: boolean): {
       return { label: labels.shelf, icon: <TrayIcon size={18} /> };
     case "clipboard":
       return { label: labels.clipboard, icon: <ClipboardIcon size={17} /> };
+    case "companion":
+      return { label: labels.companion, icon: <CompanionIcon size={17} /> };
   }
 }
 

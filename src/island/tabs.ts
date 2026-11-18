@@ -23,6 +23,8 @@ export const TABS: readonly TabDef[] = [
   { id: "notifications", when: "content", hideable: true },
   { id: "shelf", when: "content", hideable: true },
   { id: "clipboard", when: "content", hideable: true },
+  /** Offered while the companion is on (its count is 1 then). */
+  { id: "companion", when: "content", hideable: true },
 ];
 
 /**

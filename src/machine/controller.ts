@@ -39,6 +39,8 @@ export interface IslandController {
   press(): void;
   /** Shows a peek for `holdMs` (the usual duration by default). */
   showPeek(id: string, holdMs?: number): void;
+  /** Peeks the filter refuses are not shown (focus mode); null shows them all. */
+  setPeekFilter(filter: ((id: string) => boolean) | null): void;
   /** Off: hovering only grows the island; a click opens it. */
   setOpenOnHover(on: boolean): void;
   /** Files dragged from another app entered, left, or were dropped. */
@@ -57,6 +59,7 @@ export function createIslandController(
   timing: Timing = TIMING,
 ): IslandController {
   let hovered = false;
+  let peekFilter: ((id: string) => boolean) | null = null;
   let intent: Timer | null = null;
   let open: Timer | null = null;
   let grace: Timer | null = null;
@@ -159,7 +162,12 @@ export function createIslandController(
       if (!on) open = clear(open);
     },
 
+    setPeekFilter(filter) {
+      peekFilter = filter;
+    },
+
     showPeek(id, holdMs = timing.peekHoldMs) {
+      if (peekFilter && !peekFilter(id)) return;
       peek = clear(peek);
       dispatch({ type: "peek.show", id });
       peek = setTimeout(() => {

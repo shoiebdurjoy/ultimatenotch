@@ -16,49 +16,60 @@ mod windows;
 
 #[cfg(target_os = "linux")]
 pub use linux::{
-    agent_window, allow_island_camera, capabilities, dismiss_notification, file_thumbnail,
-    fixed_drives, focus_island, focus_window, install_crash_logger, island_has_focus,
-    lan_addresses, launch_app, list_apps, lower_thread_priority, notifications_quiet,
+    agent_window, allow_island_camera, capabilities, capture_in_use, cpu_times,
+    dismiss_notification, file_thumbnail, fixed_drives, focus_island, focus_window, foreground_app,
+    hold_awake, input_idle_ms, install_crash_logger, internet_online, island_has_focus,
+    lan_addresses, launch_app, list_apps, lower_thread_priority, memory_load, notifications_quiet,
     on_island_hotkey, play_system_sound, pointer, prepare_island_window, process_running,
     raise_island, read_controls, restore_focus, send_agent_message, serve_agent_pipe, set_app_mute,
     set_app_volume, set_autostart, set_default_output, set_island_click_through, set_island_hotkey,
     set_island_region, set_launcher_hotkey, set_master_mute, set_master_volume, set_radio,
     set_webview_memory_low, share_files, short_path, show_island_window, start_bluetooth_watch,
     start_clipboard_watch, start_in_terminal, start_launcher_hotkey, start_media,
-    start_notification_watch, start_peek_watch, start_system_watch, system_prefers_french,
-    wait_for_process_exit, watch_file_drops, watch_webview, window_in_front, window_title,
-    write_clipboard,
+    start_network_watch, start_notification_watch, start_peek_watch, start_system_watch,
+    system_disk_free, system_prefers_french, wait_for_process_exit, watch_file_drops,
+    watch_webview, window_in_front, window_title, window_titles, write_clipboard,
 };
 #[cfg(target_os = "macos")]
 pub use macos::{
-    agent_window, allow_island_camera, capabilities, dismiss_notification, file_thumbnail,
-    fixed_drives, focus_island, focus_window, install_crash_logger, island_has_focus,
-    lan_addresses, launch_app, list_apps, lower_thread_priority, notifications_quiet,
+    agent_window, allow_island_camera, capabilities, capture_in_use, cpu_times,
+    dismiss_notification, file_thumbnail, fixed_drives, focus_island, focus_window, foreground_app,
+    hold_awake, input_idle_ms, install_crash_logger, internet_online, island_has_focus,
+    lan_addresses, launch_app, list_apps, lower_thread_priority, memory_load, notifications_quiet,
     on_island_hotkey, play_system_sound, pointer, prepare_island_window, process_running,
     raise_island, read_controls, restore_focus, send_agent_message, serve_agent_pipe, set_app_mute,
     set_app_volume, set_autostart, set_default_output, set_island_click_through, set_island_hotkey,
     set_island_region, set_launcher_hotkey, set_master_mute, set_master_volume, set_radio,
     set_webview_memory_low, share_files, short_path, show_island_window, start_bluetooth_watch,
     start_clipboard_watch, start_in_terminal, start_launcher_hotkey, start_media,
-    start_notification_watch, start_peek_watch, start_system_watch, system_prefers_french,
-    wait_for_process_exit, watch_file_drops, watch_webview, window_in_front, window_title,
-    write_clipboard,
+    start_network_watch, start_notification_watch, start_peek_watch, start_system_watch,
+    system_disk_free, system_prefers_french, wait_for_process_exit, watch_file_drops,
+    watch_webview, window_in_front, window_title, window_titles, write_clipboard,
 };
 #[cfg(target_os = "windows")]
 pub use windows::{
-    agent_window, allow_island_camera, capabilities, dismiss_notification, file_thumbnail,
-    fixed_drives, focus_island, focus_window, install_crash_logger, island_has_focus,
-    lan_addresses, launch_app, list_apps, lower_thread_priority, notifications_quiet,
+    agent_window, allow_island_camera, capabilities, capture_in_use, cpu_times,
+    dismiss_notification, file_thumbnail, fixed_drives, focus_island, focus_window, foreground_app,
+    hold_awake, input_idle_ms, install_crash_logger, internet_online, island_has_focus,
+    lan_addresses, launch_app, list_apps, lower_thread_priority, memory_load, notifications_quiet,
     on_island_hotkey, play_system_sound, pointer, prepare_island_window, process_running,
     raise_island, read_controls, restore_focus, send_agent_message, serve_agent_pipe, set_app_mute,
     set_app_volume, set_autostart, set_default_output, set_island_click_through, set_island_hotkey,
     set_island_region, set_launcher_hotkey, set_master_mute, set_master_volume, set_radio,
     set_webview_memory_low, share_files, short_path, show_island_window, start_bluetooth_watch,
     start_clipboard_watch, start_in_terminal, start_launcher_hotkey, start_media,
-    start_notification_watch, start_peek_watch, start_system_watch, system_prefers_french,
-    wait_for_process_exit, watch_file_drops, watch_webview, window_in_front, window_title,
-    write_clipboard,
+    start_network_watch, start_notification_watch, start_peek_watch, start_system_watch,
+    system_disk_free, system_prefers_french, wait_for_process_exit, watch_file_drops,
+    watch_webview, window_in_front, window_title, window_titles, write_clipboard,
 };
+
+/// The app in front: its program's name ("Code", "chrome") and window title.
+/// The title is only looked at, never kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForegroundApp {
+    pub exe: String,
+    pub title: String,
+}
 
 /// What the system tells the island about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

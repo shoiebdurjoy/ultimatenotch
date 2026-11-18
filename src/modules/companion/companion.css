@@ -1,0 +1,625 @@
+/*
+ * The companion orb. One accent per mood, low saturation, a soft static glow
+ * whose opacity (never its blur) moves. Calm moods breathe a few times, then
+ * rest still: an idle island paints no frames. Even the lively moods (music,
+ * an agent at work) settle after a few cycles.
+ */
+.orb {
+  --orb: #7fd1c7;
+  --period: 6s;
+  --breaths: 5;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  /* backwards: nothing is held once it has landed (no layer kept, own opacity applies). */
+  animation: orb-in 420ms cubic-bezier(0.34, 1.4, 0.64, 1) backwards;
+}
+
+.orb-core,
+.orb-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+
+.orb-core {
+  background:
+    radial-gradient(circle at 34% 30%, rgb(255 255 255 / 0.85), transparent 46%),
+    radial-gradient(circle at 50% 55%, var(--orb), color-mix(in srgb, var(--orb) 45%, #000) 100%);
+  animation: orb-breathe var(--period) ease-in-out var(--breaths) 420ms;
+}
+
+/* Pre-blurred once; only its opacity and scale move. */
+.orb-glow {
+  inset: -5px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--orb) 70%, transparent) 0%, transparent 68%);
+  opacity: 0.35;
+  animation: orb-glow var(--period) ease-in-out var(--breaths) 420ms;
+}
+
+/* Moods: colour and rhythm. */
+.orb--chill { --orb: #7fd1c7; }
+.orb--sleepy { --orb: #8f8cf2; --period: 8s; --breaths: 3; opacity: 0.75; }
+.orb--music { --orb: #ff8fb1; --period: 1.8s; --breaths: 8; }
+.orb--done { --orb: #7ee08a; --period: 2.4s; --breaths: 3; }
+.orb--working { --orb: #8ab4ff; --period: 3.5s; --breaths: 4; }
+.orb--focus { --orb: #6fd6ff; --period: 7s; --breaths: 3; }
+.orb--care { --orb: #9ad7ff; --period: 3s; --breaths: 3; }
+.orb--attention { --orb: #ffb547; --period: 1.2s; --breaths: 3; }
+.orb--attention .orb-glow { opacity: 0.6; }
+.orb--working .orb-glow {
+  background: conic-gradient(from 0deg, transparent, color-mix(in srgb, var(--orb) 80%, transparent), transparent 60%);
+  animation: orb-spin var(--period) linear var(--breaths) 420ms;
+}
+
+.orb--still,
+.orb--still .orb-core,
+.orb--still .orb-glow {
+  animation: none !important;
+}
+
+@keyframes orb-in {
+  from { transform: scale(0.2); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+@keyframes orb-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+
+@keyframes orb-glow {
+  0%, 100% { opacity: 0.3; transform: scale(0.9); }
+  50% { opacity: 0.7; transform: scale(1.12); }
+}
+
+@keyframes orb-spin {
+  to { transform: rotate(1turn); }
+}
+
+/* The resting pill with the companion: orb, then the time. */
+.companion-idle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+}
+
+.companion-idle .clock-idle {
+  height: auto;
+}
+
+/* A break nudge: two lines of kind words, then the answers. */
+.nudge {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  height: 100%;
+  padding: 0 14px;
+}
+
+.nudge-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.nudge-head .orb {
+  width: 16px;
+  height: 16px;
+}
+
+.nudge-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nudge-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.nudge-sub {
+  overflow: hidden;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--text-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nudge-answers {
+  display: flex;
+  gap: 6px;
+}
+
+.nudge-button {
+  flex: 1;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 120ms ease, transform 120ms ease;
+}
+
+.nudge-button:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.nudge-button:active {
+  transform: scale(0.96);
+}
+
+.nudge-button--main {
+  flex: 1.4;
+  background: #fff;
+  color: #000;
+}
+
+.nudge-button--main:hover {
+  background: rgba(255, 255, 255, 0.86);
+}
+
+/* The open card: the day on the left, the note on the right. */
+.companion-card {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  height: 100%;
+  padding: 12px 16px 14px;
+}
+
+.companion-side {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.companion-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.companion-head .orb {
+  width: 18px;
+  height: 18px;
+}
+
+.companion-mood {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.companion-stats {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-content: start;
+  gap: 16px;
+  margin: 0;
+}
+
+.companion-stats dt {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.companion-stats dd {
+  margin: 1px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.companion-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.companion-reminders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.companion-chip {
+  height: 22px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.companion-chip:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.companion-chip--on {
+  background: rgba(255, 255, 255, 0.2);
+  color: var(--text-1);
+}
+
+.companion-note {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 9px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: none;
+  outline: none;
+}
+
+.companion-note:focus {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.companion-note::placeholder {
+  color: var(--text-3, rgba(255, 255, 255, 0.35));
+}
+
+/* A notice that only informs: two lines, no answers. */
+.nudge--info {
+  gap: 0;
+}
+
+/* The resting pill: focus time left, keep awake. */
+.companion-pill-focus {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #6fd6ff;
+}
+
+.companion-pill-awake {
+  flex: none;
+  color: #ffcf8a;
+}
+
+/* The right side of the card: note, reminders, AI limits. */
+.companion-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.companion-panes {
+  display: flex;
+  gap: 4px;
+}
+
+.companion-pane-tab {
+  height: 22px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.companion-pane-tab:hover {
+  color: var(--text-1);
+}
+
+.companion-pane-tab--on {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text-1);
+}
+
+.companion-pane .companion-note {
+  flex: 1;
+  min-height: 0;
+}
+
+.companion-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.companion-remind {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.companion-input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.companion-input:focus {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.companion-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.companion-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 0 4px 0 8px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.companion-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.companion-row-time {
+  flex: none;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.companion-row-text {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.companion-row-x {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.companion-row-x:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-1);
+}
+
+.companion-empty {
+  margin: 2px 2px 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.companion-empty--small {
+  margin-top: auto;
+  font-size: 10.5px;
+  opacity: 0.8;
+}
+
+.companion-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.companion-usage-name {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.companion-usage-row {
+  display: grid;
+  grid-template-columns: 52px 1fr 34px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.companion-usage-reset {
+  grid-column: 2 / 4;
+  font-size: 10.5px;
+  margin-top: -2px;
+}
+
+.companion-usage-pct {
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
+}
+
+.companion-bar {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* Scaled, not resized: the bar moves on the compositor. */
+.companion-bar-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  border-radius: 3px;
+  transition: transform 400ms ease;
+}
+
+.companion-bar-fill--low { background: #7ee08a; }
+.companion-bar-fill--mid { background: #ffb547; }
+.companion-bar-fill--high { background: #ff6b5e; }
+
+/* The week in review: seven bars, scaled (compositor-only), then a few lines. */
+.companion-week {
+  gap: 5px;
+}
+
+.companion-chart {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  height: 64px;
+}
+
+.companion-chart-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.companion-chart-bar {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  max-width: 22px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.companion-chart-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: bottom;
+  border-radius: 5px;
+  background: rgba(111, 214, 255, 0.55);
+  transition: transform 500ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+.companion-chart-fill--best {
+  background: #6fd6ff;
+}
+
+.companion-chart-label {
+  font-size: 9.5px;
+  font-weight: 650;
+  color: var(--text-2);
+}
+
+.companion-week-line {
+  margin: 0;
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.companion-week-line strong {
+  color: var(--text-1);
+}
+
+.companion-up { color: #7ee08a; }
+.companion-down { color: #ffb547; }
+
+.companion-week-tip {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-1);
+}
+
+/* The note as a list: to-dos tick, the rest reads. */
+.companion-todos {
+  overflow-y: auto;
+  cursor: text;
+}
+
+.companion-todo {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+
+.companion-todo-box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+  border: 1.5px solid rgba(255, 255, 255, 0.4);
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #000;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.companion-todo--done .companion-todo-box {
+  border-color: #7ee08a;
+  background: #7ee08a;
+}
+
+.companion-todo--done > span:last-child {
+  color: var(--text-2);
+  text-decoration: line-through;
+}
+
+.companion-todo-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
