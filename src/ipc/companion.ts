@@ -75,6 +75,12 @@ export interface CompanionDay {
   distractingMs: number;
   /** ms per app (its program's name). */
   apps: Record<string, number>;
+  /** Active minutes per hour of the day (24); absent on days recorded before learning. */
+  hours?: number[];
+  /** Distracted minutes per hour of the day (24). */
+  distractHours?: number[];
+  nudgesDone?: number;
+  nudgesSnoozed?: number;
 }
 
 /** Mirrors `Moment` in `src-tauri/src/companion/moments.rs`. */

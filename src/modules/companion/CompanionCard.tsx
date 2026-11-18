@@ -18,7 +18,12 @@ import {
 import { useT } from "../../i18n";
 import { updateSettings, useSettings } from "../../settings/store";
 import { formatSpan } from "./format";
-import { Orb, type OrbMood } from "./Orb";
+import { useLang } from "../../i18n";
+import { getClaudeUsage, onClaudeUsage, type ClaudeUsage } from "../../ipc/claudeUsage";
+import { AwakeGlyph } from "./useCompanion";
+import { Pet, type PetMood, type Trick } from "./pet/Pet";
+import type { Learned } from "./pet/learn";
+import { line, type Persona, type Say } from "./pet/lines";
 import { setAwakeState, setCardPane, setCompanionStatus, setReminderList, useCompanionRuntime, type CardPane } from "./store";
 import { weekReview } from "./week";
 import { hasTodos, parseNote, toggleTodo } from "./note";
@@ -97,7 +102,7 @@ function useNote(): [string | null, (text: string) => void] {
  * focus sessions), focus mode, a break, keep awake and reminders' rhythm.
  * Right: the quick note, the reminders, or the AIs' usage limits.
  */
-export function CompanionCard({ mood, reduced, usage }: { mood: OrbMood; reduced: boolean; usage: readonly AgentUsage[] }) {
+export function CompanionCard({ mood, reduced, usage, learned, persona }: { mood: PetMood; reduced: boolean; usage: readonly AgentUsage[]; learned: Learned; persona: Persona }) {
   const messages = useT();
   const t = messages.companion;
   const settings = useSettings().companion;
@@ -106,6 +111,40 @@ export function CompanionCard({ mood, reduced, usage }: { mood: OrbMood; reduced
   const setPane = (p: CardPane) => setCardPane(p);
   const [awakeMenu, setAwakeMenu] = useState(false);
   const now = Date.now();
+  const pet = settings.pet;
+  const lang = useLang();
+
+  // The pet's stage: what it says, and moments it is petted or fed.
+  const [said, setSaid] = useState<string | null>(null);
+  const [moment, setMoment] = useState<PetMood | null>(null);
+  const [cue, setCue] = useState<{ trick: Trick; at: number } | null>(null);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  const later = (ms: number, run: () => void) => timers.current.push(setTimeout(run, ms));
+  const speak = (what: Say, vars?: Record<string, string | number>) => {
+    const text = line(what, persona, lang, vars);
+    if (!text) return;
+    setSaid(text.replaceAll("{name}", pet.name));
+    later(Math.min(6000, 2200 + text.length * 45), () => setSaid(null));
+  };
+  const petIt = () => {
+    setMoment("pet");
+    speak("pet");
+    later(2400, () => setMoment(null));
+  };
+  const treat = () => {
+    setCue({ trick: pet.kind === "pup" ? "bone" : "hop", at: Date.now() });
+    speak("treat");
+  };
+  const play = () => {
+    const show: Trick[] = ["dance", "chase", "trip", "peek"];
+    show.forEach((trick, i) =>
+      later(i * 2300, () => {
+        setCue({ trick, at: Date.now() });
+        speak(trick);
+      }),
+    );
+  };
 
   const apply = (call: Promise<CompanionStatus>) => call.then(setCompanionStatus).catch(() => {});
   const snoozed = status && status.snoozedUntil > now ? status.snoozedUntil : 0;
@@ -118,11 +157,33 @@ export function CompanionCard({ mood, reduced, usage }: { mood: OrbMood; reduced
 
   return (
     <div className="companion-card">
-      <div className="companion-side">
-        <div className="companion-head">
-          <Orb mood={mood} reduced={reduced} />
-          <span className="companion-mood">{t.moods[mood]}</span>
+      <div className="companion-stage">
+        {said && <span className="companion-said">{said}</span>}
+        <Pet
+          kind={pet.kind}
+          theme={pet.theme}
+          mood={moment ?? mood}
+          still={reduced}
+          cue={cue}
+          className="companion-pet"
+          label={t.petIt(pet.name)}
+          onClick={stop(petIt)}
+          onTrick={(trick) => {
+            if (Math.random() < 0.6) speak(trick);
+          }}
+        />
+        <span className="companion-name">{pet.name}</span>
+        <span className="companion-mood">{t.petMoods[moment ?? mood]}</span>
+        <div className="companion-play">
+          <button className="companion-chip" onClick={stop(treat)}>
+            {t.treat}
+          </button>
+          <button className="companion-chip" onClick={stop(play)}>
+            {t.play}
+          </button>
         </div>
+      </div>
+      <div className="companion-side">
         <dl className="companion-stats">
           <Stat label={t.focusToday} value={status ? formatSpan(status.focusTodayMs) : "–"} />
           <Stat label={t.stretch} value={status ? formatSpan(status.streakMs) : "–"} />
@@ -166,7 +227,7 @@ export function CompanionCard({ mood, reduced, usage }: { mood: OrbMood; reduced
             </>
           ) : (
             <button className={`companion-chip ${awake.on ? "companion-chip--on" : ""}`} aria-pressed={awake.on} onClick={stop(() => setAwakeMenu(true))}>
-              ☕ {awake.on ? (awake.until ? t.awake.until(time(awake.until)) : t.awake.always) : t.awake.label}
+              <AwakeGlyph /> {awake.on ? (awake.until ? t.awake.until(time(awake.until)) : t.awake.always) : t.awake.label}
             </button>
           )}
         </div>
@@ -189,7 +250,7 @@ export function CompanionCard({ mood, reduced, usage }: { mood: OrbMood; reduced
                 ))}
               {settings.nudges && (
                 <button className="companion-chip" onClick={stop(() => apply(snoozeCompanion(60)))}>
-                  {t.snooze60}
+                  {t.snoozeFor(t.snooze60)}
                 </button>
               )}
             </>
@@ -208,7 +269,7 @@ export function CompanionCard({ mood, reduced, usage }: { mood: OrbMood; reduced
         {pane === "note" && <NotePane />}
         {pane === "reminders" && <RemindersPane />}
         {pane === "usage" && <UsagePane usage={usage} name={messages.agents.name} />}
-        {pane === "week" && <WeekPane />}
+        {pane === "week" && <WeekPane learned={learned} name={pet.name} />}
       </div>
     </div>
   );
@@ -354,38 +415,86 @@ function RemindersPane() {
   );
 }
 
+/** Claude's limits, read from its own files (exact when its status line reported, else learned). */
+function useClaudeUsage(): ClaudeUsage | null {
+  const [usage, setUsage] = useState<ClaudeUsage | null>(null);
+  useEffect(() => {
+    let live = true;
+    let unlisten: (() => void) | undefined;
+    getClaudeUsage().then((u) => live && setUsage(u)).catch(() => {});
+    onClaudeUsage((u) => live && setUsage(u))
+      .then((stop) => {
+        if (live) unlisten = stop;
+        else stop();
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+      unlisten?.();
+    };
+  }, []);
+  return usage;
+}
+
+function tokens(n: number): string {
+  return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
+}
+
+function UsageRow({ label, pct, estimated, resetsAt, fallback }: { label: string; pct: number | null; estimated: boolean; resetsAt: number | null; fallback?: string }) {
+  const t = useT().companion.usage;
+  const used = pct === null ? 0 : Math.min(100, Math.max(0, pct));
+  const tone = used >= 95 ? "high" : used >= 80 ? "mid" : "low";
+  return (
+    <div className="companion-usage-row">
+      <span className="companion-usage-label">{label}</span>
+      <span className="companion-bar">
+        <span className={`companion-bar-fill companion-bar-fill--${tone}`} style={{ transform: `scaleX(${used / 100})` }} />
+      </span>
+      <span className="companion-usage-pct">{pct === null ? (fallback ?? "–") : `${estimated ? "≈" : ""}${Math.round(pct)}%`}</span>
+      {resetsAt && <span className="companion-usage-reset">{t.resets(time(resetsAt * 1000))}</span>}
+    </div>
+  );
+}
+
 function UsagePane({ usage, name }: { usage: readonly AgentUsage[]; name(agent: string): string }) {
   const t = useT().companion.usage;
+  const claude = useClaudeUsage();
+  const others = usage.filter((u) => u.agent !== "claude");
+  const learning = claude && claude.fiveHour.pct === null && claude.week.pct === null;
   return (
     <div className="companion-list">
-      {usage.length === 0 && <p className="companion-empty">{t.none}</p>}
-      {usage.map((u) => (
+      {claude && (
+        <div className="companion-usage">
+          <span className="companion-usage-name">{name("claude")}</span>
+          <UsageRow label={t.fiveHours} pct={claude.fiveHour.pct} estimated={claude.fiveHour.estimated} resetsAt={claude.fiveHour.resetsAt} fallback={t.tokens(tokens(claude.fiveHour.tokens))} />
+          <UsageRow label={t.week} pct={claude.week.pct} estimated={claude.week.estimated} resetsAt={claude.week.resetsAt} fallback={t.tokens(tokens(claude.week.tokens))} />
+          {learning && <p className="companion-empty companion-empty--small">{t.calibrate}</p>}
+          {!learning && !claude.exact && <p className="companion-empty companion-empty--small">{t.estimated}</p>}
+        </div>
+      )}
+      {others.map((u) => (
         <div key={u.agent} className="companion-usage">
           <span className="companion-usage-name">{name(u.agent)}</span>
-          {u.windows.map((w) => {
-            const used = Math.min(100, Math.max(0, w.used));
-            const tone = used >= 95 ? "high" : used >= 80 ? "mid" : "low";
-            return (
-              <div key={w.minutes} className="companion-usage-row">
-                <span className="companion-usage-label">{w.minutes === 300 ? t.fiveHours : t.week}</span>
-                <span className="companion-bar">
-                  <span className={`companion-bar-fill companion-bar-fill--${tone}`} style={{ transform: `scaleX(${used / 100})` }} />
-                </span>
-                <span className="companion-usage-pct">{Math.round(w.used)}%</span>
-                {w.resetsAt && <span className="companion-usage-reset">{t.resets(time(w.resetsAt * 1000))}</span>}
-              </div>
-            );
-          })}
+          {u.windows.map((w) => (
+            <UsageRow key={w.minutes} label={w.minutes === 300 ? t.fiveHours : t.week} pct={w.used} estimated={false} resetsAt={w.resetsAt} />
+          ))}
         </div>
       ))}
+      {!claude && others.length === 0 && <p className="companion-empty">{t.none}</p>}
       <p className="companion-empty companion-empty--small">{t.antigravity}</p>
     </div>
   );
 }
 
 /** The week in review: focus per day, how it compares, and one tip. */
-function WeekPane() {
+function WeekPane({ learned, name }: { learned: Learned; name: string }) {
   const t = useT().companion.week;
+  const hour = (h: number) => `${String(h).padStart(2, "0")}:00`;
+  const insights = [
+    learned.peakStart !== null ? t.learnedPeak(hour(learned.peakStart), hour(learned.peakStart + 2)) : null,
+    learned.distractHour !== null ? t.learnedDrift(hour(learned.distractHour)) : null,
+    learned.acceptRate !== null ? t.learnedNudges(Math.round(learned.acceptRate * 100)) : null,
+  ].filter(Boolean);
   const [history, setHistory] = useState<CompanionDay[] | null>(null);
   useEffect(() => {
     let live = true;
@@ -430,6 +539,9 @@ function WeekPane() {
       </p>
       {review.topApps.length > 0 && <p className="companion-week-line companion-week-apps">{review.topApps.map(([app, ms]) => `${app} ${formatSpan(ms)}`).join(" · ")}</p>}
       <p className="companion-week-tip">{t.tips[review.tip]}</p>
+      <p className="companion-week-line companion-learned">
+        {insights.length ? `${t.learned(name)} ${insights.join(" · ")}` : t.learning(name, learned.days)}
+      </p>
     </div>
   );
 }

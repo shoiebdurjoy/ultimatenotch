@@ -1,7 +1,7 @@
 import type { Size } from "../../island/geometry";
 
 /** The open companion card: the day and its actions on the left, note, reminders or AI usage on the right. */
-export const COMPANION_CARD_SIZE: Size = [640, 248, 28];
+export const COMPANION_CARD_SIZE: Size = [648, 252, 28];
 
 /** A span of time, short: "0 min", "42 min", "1 h", "3 h 12". */
 export function formatSpan(ms: number): string {

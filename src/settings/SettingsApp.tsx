@@ -15,6 +15,8 @@ import { localeOf, useLang, useT } from "../i18n";
 import type { Tab } from "../machine/island-machine";
 import { orderTabs, TABS } from "../island/tabs";
 import { tabFace } from "../island/TabBar";
+import { Pet } from "../modules/companion/pet/Pet";
+import { DEFAULT_THEME, PET_KINDS, THEMES } from "../modules/companion/pet/rig";
 
 const ignore = () => {};
 const REPO = "https://github.com/quierapro/quiera-island";
@@ -269,6 +271,17 @@ function General({ settings, save }: { settings: Settings; save: ReturnType<type
         </Row>
         <Row title={t.fullscreen} description={t.fullscreenHint}>
           <Toggle label={t.fullscreen} on={g.hideInFullscreen} onChange={(on) => set({ hideInFullscreen: on })} />
+        </Row>
+        <Row title={t.islandSize} description={t.islandSizeHint}>
+          <Choice
+            value={g.islandSize}
+            onChange={(islandSize) => set({ islandSize })}
+            options={[
+              { value: "default", label: t.islandSizes.default },
+              { value: "big", label: t.islandSizes.big },
+              { value: "bigger", label: t.islandSizes.bigger },
+            ]}
+          />
         </Row>
         <Row title={t.motion} description={t.motionHint}>
           <Choice
@@ -697,6 +710,7 @@ function Companion({ settings, save }: { settings: Settings; save: ReturnType<ty
   const t = useT().settings.companion;
   const c = settings.companion;
   const set = (change: Partial<Settings["companion"]>) => save((s) => ({ ...s, companion: { ...s.companion, ...change } }));
+  const setPet = (change: Partial<Settings["companion"]["pet"]>) => save((s) => ({ ...s, companion: { ...s.companion, pet: { ...s.companion.pet, ...change } } }));
   return (
     <>
       <Group title={t.companion}>
@@ -714,6 +728,74 @@ function Companion({ settings, save }: { settings: Settings; save: ReturnType<ty
             disabled={!c.enabled || !c.nudges}
             onChange={(v) => set({ nudgeMinutes: Number(v) })}
             options={["30", "45", "60", "90"].map((v) => ({ value: v, label: t.minutes(Number(v)) }))}
+          />
+        </Row>
+      </Group>
+      <Group title={t.pet}>
+        <Row title={t.petKind} description={t.petKindHint}>
+          <div className="pet-picker">
+            {PET_KINDS.map((k) => (
+              <button
+                key={k}
+                className={`pet-pick ${k === c.pet.kind ? "pet-pick--on" : ""}`}
+                aria-pressed={k === c.pet.kind}
+                disabled={!c.enabled}
+                onClick={() => setPet({ kind: k, theme: DEFAULT_THEME[k] })}
+              >
+                <Pet kind={k} theme={k === c.pet.kind ? c.pet.theme : DEFAULT_THEME[k]} mood="idle" alive={k === c.pet.kind} frame="tight" />
+                <span>{t.kinds[k]}</span>
+              </button>
+            ))}
+          </div>
+        </Row>
+        <Row title={t.petColour}>
+          <div className="pet-swatches">
+            {THEMES.map(([id, light, main]) => (
+              <button
+                key={id}
+                className={`pet-swatch ${id === c.pet.theme ? "pet-swatch--on" : ""}`}
+                aria-label={id}
+                aria-pressed={id === c.pet.theme}
+                disabled={!c.enabled}
+                style={{ background: `radial-gradient(circle at 35% 30%, ${light}, ${main})` }}
+                onClick={() => setPet({ theme: id })}
+              />
+            ))}
+          </div>
+        </Row>
+        <Row title={t.petName}>
+          <input
+            className="text-input"
+            key={c.pet.name}
+            defaultValue={c.pet.name}
+            maxLength={16}
+            disabled={!c.enabled}
+            onBlur={(e) => setPet({ name: e.target.value.trim() || c.pet.name })}
+          />
+        </Row>
+        <Row title={t.petPill} description={t.petPillHint}>
+          <Choice
+            value={c.pet.pill}
+            disabled={!c.enabled}
+            onChange={(pill) => setPet({ pill })}
+            options={[
+              { value: "always", label: t.pills.always },
+              { value: "news", label: t.pills.news },
+              { value: "never", label: t.pills.never },
+            ]}
+          />
+        </Row>
+        <Row title={t.persona} description={t.personaHint}>
+          <Choice
+            value={c.pet.persona}
+            disabled={!c.enabled}
+            onChange={(persona) => setPet({ persona })}
+            options={[
+              { value: "auto", label: t.personas.auto },
+              { value: "friend", label: t.personas.friend },
+              { value: "coach", label: t.personas.coach },
+              { value: "jester", label: t.personas.jester },
+            ]}
           />
         </Row>
       </Group>
@@ -768,6 +850,9 @@ function Companion({ settings, save }: { settings: Settings; save: ReturnType<ty
         </Row>
         <Row title={t.agentReminders} description={t.agentRemindersHint}>
           <Toggle label={t.agentReminders} on={c.agentReminders} disabled={!c.enabled} onChange={(agentReminders) => set({ agentReminders })} />
+        </Row>
+        <Row title={t.weeklySteps} description={t.weeklyStepsHint}>
+          <Toggle label={t.weeklySteps} on={c.weeklySteps} disabled={!c.enabled} onChange={(weeklySteps) => set({ weeklySteps })} />
         </Row>
         <Row title={t.usageAlerts} description={t.usageAlertsHint}>
           <Toggle label={t.usageAlerts} on={c.usageAlerts} disabled={!c.enabled} onChange={(usageAlerts) => set({ usageAlerts })} />

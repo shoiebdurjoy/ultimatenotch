@@ -31,15 +31,20 @@ import {
   type CompanionStatus,
 } from "../../ipc/companion";
 import type { CalendarEvent } from "../../ipc/calendar";
+import { onClaudeStep } from "../../ipc/claudeUsage";
 import { openLink } from "../../ipc/notifications";
-import { useT } from "../../i18n";
+import { useLang, useT } from "../../i18n";
 import { useSettings } from "../../settings/store";
 import { IdleClock } from "../clock/Clock";
 import { SYSTEM_PEEK_PREFIX } from "../system/store";
 import { CompanionCard } from "./CompanionCard";
 import { CompanionNotice, noticeSize, type Notice } from "./CompanionNotice";
 import { formatSpan } from "./format";
-import { Orb, useMood, type OrbMood } from "./Orb";
+import { useMood } from "./Orb";
+import type { Mood } from "./mood";
+import { Pet, type PetMood } from "./pet/Pet";
+import { autoPersona, learn, type Learned } from "./pet/learn";
+import { line, type Persona, type Say } from "./pet/lines";
 import { refreshCompanion, setCardPane, setCompanionStatus, setReminderList, startCompanionRuntime, useCompanionRuntime, type CardPane } from "./store";
 import { appName, dateKey } from "./week";
 import { usageAlerts, type UsageAlert } from "./usage";
@@ -53,7 +58,12 @@ const INFO_MS = 7_000;
 const AGENT_RINGS_MIN = [3, 8, 15];
 /** A meeting is announced this long before it starts. */
 const MEETING_PREP_MS = 2 * 60_000;
-const PILL: Size = [146, 34, 17];
+const PILL: Size = [150, 34, 17];
+/** What it learned is refreshed this often (it changes by the day). */
+const LEARN_EVERY_MS = 6 * 3_600_000;
+
+/** The pet's mood for the companion's. */
+export const PET_MOOD: Record<Mood, PetMood> = { chill: "idle", focus: "focus", music: "music", working: "working", attention: "attention", done: "done", sleepy: "sleep" };
 const PILL_FOCUS_EXTRA = 34;
 const PILL_AWAKE_EXTRA = 20;
 
@@ -120,6 +130,20 @@ export function useCompanion(opts: {
   const c = t.companion;
   const settings = useSettings().companion;
   const on = settings.enabled;
+  const lang = useLang();
+
+  // What it learned about you, from the history kept on this PC.
+  const [learned, setLearned] = useState<Learned>(() => learn([]));
+  useEffect(() => {
+    if (!on) return;
+    const read = () => getHistory(14).then((h) => setLearned(learn(h))).catch(() => {});
+    read();
+    const timer = setInterval(read, LEARN_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [on]);
+  const persona = (): Persona => (settings.pet.persona === "auto" ? autoPersona(learned, new Date().getHours(), false) : settings.pet.persona);
+  /** The pet's own words, in its personality. */
+  const quip = (what: Say, vars?: Record<string, string | number>) => line(what, persona(), lang, vars);
 
   useEffect(() => (on ? startCompanionRuntime() : undefined), [on]);
   const runtime = useCompanionRuntime();
@@ -167,7 +191,7 @@ export function useCompanion(opts: {
         const meetings = events.filter((e) => !e.allDay && e.start > nowMs && dateKey(new Date(e.start)) === today);
         say({
           key: "moment:morning",
-          mood: "chill",
+          mood: "idle",
           title: m.morning,
           text: meetings.length ? m.meetings(meetings.length, time(meetings[0].start)) : m.fresh,
           ms: NUDGE_MS,
@@ -190,14 +214,14 @@ export function useCompanion(opts: {
             const counts = new Map<string, number>();
             for (const a of apps) counts.set(a, (counts.get(a) ?? 0) + 1);
             const unsaved = [...counts].map(([app, n]) => c.unsaved.files(n, app)).join(", ");
-            say({ key, mood: unsaved ? "attention" : "sleepy", title, text: unsaved ? c.unsaved.text(unsaved) : text, ms: NUDGE_MS });
+            say({ key, mood: unsaved ? "attention" : "sleep", title, text: unsaved ? c.unsaved.text(unsaved) : text, ms: NUDGE_MS });
           });
         return;
       }
       case "nightLight":
         say({
           key: "moment:nightlight",
-          mood: "sleepy",
+          mood: "sleep",
           title: m.nightLight,
           text: m.nightLightText,
           ms: NUDGE_MS,
@@ -245,11 +269,22 @@ export function useCompanion(opts: {
     }
   });
 
+  // Claude's week passed another ten percent.
+  useListen(on && settings.weeklySteps, onClaudeStep, (s) => {
+    say({
+      key: `claude-step:${s.step}`,
+      mood: s.step >= 80 ? "attention" : "working",
+      title: quip("limitStep", { n: s.step }) ?? c.usage.step(s.step),
+      text: s.estimated ? c.usage.stepEstimated(Math.round(s.pct)) : c.usage.stepExact(Math.round(s.pct)),
+      ms: INFO_MS + 3000,
+    });
+  });
+
   useListen(on, onDistraction, (d) => {
     say({
       key: `distraction:${Date.now()}`,
-      mood: "care",
-      title: c.distraction.title,
+      mood: "break",
+      title: quip("distraction", { n: d.minutes, app: d.what }) ?? c.distraction.title,
       text: c.distraction.text(d.minutes, d.what),
       ms: NUDGE_MS,
       buttons: [
@@ -314,8 +349,8 @@ export function useCompanion(opts: {
     const words = c.nudges[n.kind];
     say({
       key: `nudge:${Date.now()}`,
-      mood: "care",
-      title: words.title,
+      mood: "break",
+      title: quip("nudge", { n: Math.max(1, Math.round(n.streakMs / MIN)) }) ?? words.title,
       text: `${words.text} · ${c.streak(Math.max(1, Math.round(n.streakMs / MIN)))}`,
       ms: NUDGE_MS,
       buttons: [
@@ -352,7 +387,7 @@ export function useCompanion(opts: {
     say({
       key: `focus:${Date.now()}`,
       mood: "done",
-      title: c.focusDone.title(d.minutes),
+      title: quip("focusDone") ?? c.focusDone.title(d.minutes),
       text: c.focusDone.text(d.sessionsToday),
       ms: NUDGE_MS,
       buttons: [
@@ -383,7 +418,7 @@ export function useCompanion(opts: {
     const parts = [alert.resetsAt ? c.usage.resets(time(alert.resetsAt * 1000)) : null, alert.fullIn ? c.usage.fullIn(alert.fullIn) : null].filter(Boolean);
     say({
       key: `usage:${alert.key}`,
-      mood: alert.level >= 95 ? "attention" : "care",
+      mood: alert.level >= 95 ? "attention" : "break",
       title: c.usage.alert(name, Math.round(alert.used), alert.minutes === 300 ? c.usage.fiveHours : c.usage.week),
       text: parts.join(" · ") || c.usage.slowDown,
       ms: INFO_MS + 3000,
@@ -409,23 +444,27 @@ export function useCompanion(opts: {
 
   const minutesLeft = focusing ? Math.ceil((focusUntil - now) / MIN) : 0;
   const awake = runtime.awake.on;
-  const idle = (
-    <div className="companion-idle">
-      <Orb mood={mood} reduced={reduced} />
-      <IdleClock />
-      {focusing && <span className="companion-pill-focus">{minutesLeft}′</span>}
-      {awake && <AwakeGlyph />}
-    </div>
-  );
-  const idleSize: Size = [PILL[0] + (focusing ? PILL_FOCUS_EXTRA : 0) + (awake ? PILL_AWAKE_EXTRA : 0), PILL[1], PILL[2]];
-  const orbMood: OrbMood = mood;
+  const petMood = PET_MOOD[mood];
+  const pill = settings.pet.pill;
+  const petShown = pill === "always" || (pill === "news" && petMood !== "idle" && petMood !== "sleep");
+  const extras = (focusing ? PILL_FOCUS_EXTRA : 0) + (awake ? PILL_AWAKE_EXTRA : 0);
+  const idle =
+    petShown || extras ? (
+      <div className="companion-idle">
+        {petShown && <Pet kind={settings.pet.kind} theme={settings.pet.theme} mood={petMood} still={reduced} frame="tight" className="companion-pill-pet" />}
+        <IdleClock />
+        {focusing && <span className="companion-pill-focus">{minutesLeft}′</span>}
+        {awake && <AwakeGlyph />}
+      </div>
+    ) : undefined;
+  const idleSize: Size | undefined = idle ? [(petShown ? PILL[0] : 124) + extras, PILL[1], PILL[2]] : undefined;
   return {
     on,
     idle,
     idleSize,
-    notice: notice && <CompanionNotice notice={notice} reduced={reduced} />,
+    notice: notice && <CompanionNotice notice={notice} pet={settings.pet} reduced={reduced} />,
     noticeSize: noticeSize(notice),
-    card: <CompanionCard mood={orbMood} reduced={reduced} usage={usage} />,
+    card: <CompanionCard mood={petMood} reduced={reduced} usage={usage} learned={learned} persona={persona()} />,
   };
 }
 

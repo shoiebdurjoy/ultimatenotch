@@ -724,3 +724,58 @@ button {
   color: var(--text-3);
   user-select: text;
 }
+
+/* The companion's pet picker. */
+.pet-picker {
+  display: grid;
+  grid-template-columns: repeat(6, 52px);
+  gap: 6px;
+}
+
+.pet-pick {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 4px 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: rgba(127, 127, 127, 0.1);
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pet-pick svg {
+  width: 36px;
+  height: 40px;
+}
+
+.pet-pick--on {
+  border-color: currentColor;
+}
+
+.pet-swatches {
+  display: flex;
+  gap: 6px;
+}
+
+.pet-swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.pet-swatch--on {
+  border-color: currentColor;
+}
+
+.pet-pick:disabled,
+.pet-swatch:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

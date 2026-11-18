@@ -1,11 +1,12 @@
 import type { Size } from "../../island/geometry";
-import { Orb, type OrbMood } from "./Orb";
+import type { PetSettings } from "../../ipc/settings";
+import { Pet, type PetMood } from "./pet/Pet";
 
 /** Something the companion says: a nudge, a reminder, a focus session ending… */
 export interface Notice {
   /** A new key replays the entrance; the same key updates in place. */
   key: string;
-  mood: OrbMood;
+  mood: PetMood;
   title: string;
   text: string;
   /** Answers; none for a notice that only informs. */
@@ -25,12 +26,12 @@ const stop = (run: () => void) => (e: React.MouseEvent) => {
   run();
 };
 
-export function CompanionNotice({ notice, reduced }: { notice: Notice; reduced: boolean }) {
+export function CompanionNotice({ notice, pet, reduced }: { notice: Notice; pet: PetSettings; reduced: boolean }) {
   const { buttons = [] } = notice;
   return (
     <div className={`nudge ${buttons.length ? "" : "nudge--info"}`}>
       <div className="nudge-head">
-        <Orb mood={notice.mood} reduced={reduced} />
+        <Pet kind={pet.kind} theme={pet.theme} mood={notice.mood} still={reduced} frame="tight" className="nudge-pet" />
         <span className="nudge-text">
           <span className="nudge-title">{notice.title}</span>
           <span className="nudge-sub">{notice.text}</span>
