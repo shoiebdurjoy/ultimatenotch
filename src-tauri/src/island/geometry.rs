@@ -37,10 +37,8 @@ pub fn island_window_rect(monitor: PhysRect, scale: f64, logical_size: (f64, f64
 
 /// The region rectangles in physical window pixels: scaled, rounded outwards
 /// so nothing drawn on a fractional edge is clipped, with empty or invalid
-/// rectangles dropped. A float error (680 * 1.3 * 1.5 = 1326.0000000002)
-/// does not count as a fractional edge.
+/// rectangles dropped.
 pub fn region_to_physical(rects: &[LogicalRect], scale: f64) -> Vec<PhysRect> {
-    const EPSILON: f64 = 1e-6;
     rects
         .iter()
         .filter(|r| {
@@ -49,10 +47,10 @@ pub fn region_to_physical(rects: &[LogicalRect], scale: f64) -> Vec<PhysRect> {
                 && r.height > 0.0
         })
         .map(|r| {
-            let left = (r.x * scale + EPSILON).floor() as i32;
-            let top = (r.y * scale + EPSILON).floor() as i32;
-            let right = ((r.x + r.width) * scale - EPSILON).ceil() as i32;
-            let bottom = ((r.y + r.height) * scale - EPSILON).ceil() as i32;
+            let left = (r.x * scale).floor() as i32;
+            let top = (r.y * scale).floor() as i32;
+            let right = ((r.x + r.width) * scale).ceil() as i32;
+            let bottom = ((r.y + r.height) * scale).ceil() as i32;
             PhysRect {
                 x: left,
                 y: top,

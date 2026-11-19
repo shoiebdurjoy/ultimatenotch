@@ -9,7 +9,6 @@ use geometry::{LogicalRect, PhysRect, island_window_rect, region_to_physical};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 use crate::platform;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const LABEL: &str = "island";
 /// The island's shortcut was pressed: the interface shows or hides it.
@@ -21,14 +20,6 @@ const LOGICAL_SIZE: (f64, f64) = (680.0, 380.0);
 
 /// The frontend sends a handful of rectangles; anything beyond this is a bug.
 const MAX_REGION_RECTS: usize = 16;
-
-/// The web view's zoom as last applied (f64 bits): the region's CSS pixels
-/// are scaled by it too. Starts at 1.0.
-static ZOOM: AtomicU64 = AtomicU64::new(0x3FF0_0000_0000_0000);
-
-fn zoom() -> f64 {
-    f64::from_bits(ZOOM.load(Ordering::Relaxed))
-}
 
 /// Places the island window, applies its native styles and shows it.
 pub fn setup(handle: &AppHandle) -> tauri::Result<()> {
@@ -57,15 +48,12 @@ fn chosen_monitor(window: &WebviewWindow) -> tauri::Result<Option<tauri::Monitor
     window.primary_monitor()
 }
 
-/// Moves and sizes the window for the chosen monitor's current scale and the
-/// island size the settings ask for. A bigger island is the same page zoomed:
-/// the frontend keeps its 680x380 CSS viewport and everything grows together.
+/// Moves and sizes the window for the chosen monitor's current scale.
 pub fn place(window: &WebviewWindow) -> tauri::Result<()> {
     let Some(monitor) = chosen_monitor(window)? else {
         log::warn!("no monitor; island left where it is");
         return Ok(());
     };
-    let zoom = crate::settings::get().general.island_size.scale();
     let (pos, size) = (monitor.position(), monitor.size());
     let rect = island_window_rect(
         PhysRect {
@@ -75,26 +63,17 @@ pub fn place(window: &WebviewWindow) -> tauri::Result<()> {
             height: size.height as i32,
         },
         monitor.scale_factor(),
-        scaled_size(zoom),
+        LOGICAL_SIZE,
     );
-    if (zoom - self::zoom()).abs() > f64::EPSILON {
-        window.set_zoom(zoom)?;
-        ZOOM.store(zoom.to_bits(), Ordering::Relaxed);
-    }
     window.set_size(PhysicalSize::new(rect.width as u32, rect.height as u32))?;
     window.set_position(PhysicalPosition::new(rect.x, rect.y))?;
     passthrough::remember_origin(rect.x, rect.y);
     log::info!(
-        "island placed at {:?} (scale {}, zoom {zoom})",
+        "island placed at {:?} (scale {})",
         rect,
         monitor.scale_factor()
     );
     Ok(())
-}
-
-/// The window's logical size for an island drawn `zoom` times bigger.
-fn scaled_size(zoom: f64) -> (f64, f64) {
-    (LOGICAL_SIZE.0 * zoom, LOGICAL_SIZE.1 * zoom)
 }
 
 /// The island's shortcut shows and hides it (over a game in fullscreen,
@@ -182,53 +161,15 @@ pub fn settings_monitors(app: AppHandle) -> Vec<MonitorInfo> {
 }
 
 /// Limits drawing and hit-testing to `rects` (CSS pixels of the window).
-/// An empty list makes the whole window click-through and invisible. A CSS
-/// pixel is the monitor's scale times the web view's zoom in physical pixels
-/// (WebView2's `devicePixelRatio` is that product too).
+/// An empty list makes the whole window click-through and invisible.
 #[tauri::command]
 pub fn set_island_region(window: WebviewWindow, rects: Vec<LogicalRect>) -> Result<(), String> {
     if rects.len() > MAX_REGION_RECTS {
         return Err(format!("too many region rectangles: {}", rects.len()));
     }
-    let scale = window.scale_factor().map_err(|e| e.to_string())? * zoom();
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
     let rects = region_to_physical(&rects, scale);
     passthrough::remember_shape(&rects);
     platform::set_island_region(&window, &rects);
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_bigger_island_is_a_bigger_window_and_region() {
-        assert_eq!(scaled_size(1.0), LOGICAL_SIZE);
-        let zoom = crate::settings::IslandSize::Bigger.scale();
-        let size = scaled_size(zoom);
-        assert!((size.0 - 1020.0).abs() < 1e-9 && (size.1 - 570.0).abs() < 1e-9);
-        // At 150 % with the biggest zoom, the window's right edge (680 CSS px)
-        // lands on the window's physical width: region and window agree.
-        let monitor = PhysRect {
-            x: 0,
-            y: 0,
-            width: 3840,
-            height: 2160,
-        };
-        let window = island_window_rect(monitor, 1.5, size);
-        let edge = region_to_physical(
-            &[LogicalRect {
-                x: 0.0,
-                y: 0.0,
-                width: LOGICAL_SIZE.0,
-                height: LOGICAL_SIZE.1,
-            }],
-            1.5 * zoom,
-        );
-        assert_eq!(
-            (edge[0].width, edge[0].height),
-            (window.width, window.height)
-        );
-        assert_eq!(window.x, (3840 - window.width) / 2);
-    }
 }

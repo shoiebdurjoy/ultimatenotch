@@ -272,17 +272,6 @@ function General({ settings, save }: { settings: Settings; save: ReturnType<type
         <Row title={t.fullscreen} description={t.fullscreenHint}>
           <Toggle label={t.fullscreen} on={g.hideInFullscreen} onChange={(on) => set({ hideInFullscreen: on })} />
         </Row>
-        <Row title={t.islandSize} description={t.islandSizeHint}>
-          <Choice
-            value={g.islandSize}
-            onChange={(islandSize) => set({ islandSize })}
-            options={[
-              { value: "default", label: t.islandSizes.default },
-              { value: "big", label: t.islandSizes.big },
-              { value: "bigger", label: t.islandSizes.bigger },
-            ]}
-          />
-        </Row>
         <Row title={t.motion} description={t.motionHint}>
           <Choice
             value={g.motion}

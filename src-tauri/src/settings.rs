@@ -101,6 +101,7 @@ pub enum IslandSize {
 impl IslandSize {
     /// How much bigger than the default it is drawn. Quarter steps: finer
     /// zooms put edges between pixels and made the animations jitter.
+    #[allow(dead_code)] // kept for a later, smoother island size
     pub fn scale(self) -> f64 {
         match self {
             IslandSize::Default => 1.0,
