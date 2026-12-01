@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode, lazy, Suspense } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { createIslandController } from "../machine/controller";
@@ -11,6 +12,7 @@ import { setGameStrip } from "../ipc/game";
 import { GAME_STRIP_SIZE, GameStrip } from "../modules/game/GameStrip";
 import { WIDGETS_SIZE, WidgetsView } from "../modules/widgets/WidgetsView";
 import { WebView, webSize } from "../modules/widgets/WebView";
+import { HUB_SIZE, HubView } from "../modules/hub/HubView";
 import { useObsConnection } from "../modules/stream/obs";
 import { BIRTH, MAX_ISLAND_HEIGHT, targetBox, targetFor, type ShellTarget, type Size } from "./geometry";
 import { IslandShell } from "./IslandShell";
@@ -195,6 +197,7 @@ function viewFor(
       if (tab === "tools") return { key: "expanded:tools", content: tools };
       if (tab === "notifications") return { key: "expanded:notifications", content: <NotificationsView /> };
       if (tab === "controls") return { key: "expanded:controls", content: <ControlsView /> };
+      if (tab === "hub") return { key: "expanded:hub", content: <HubView /> };
       if (tab === "widgets") return { key: "expanded:widgets", content: <WidgetsView /> };
       if (tab === "web") return { key: "expanded:web", content: <WebView /> };
       if (welcome) return { key: "expanded:welcome", content: <WelcomeTour /> };
@@ -232,6 +235,8 @@ export function Island() {
   // The theme is a root attribute: CSS swaps colours, nothing re-renders.
   useEffect(() => {
     document.documentElement.dataset.islandTheme = theme;
+    // Glass: Windows itself blurs what is behind the island.
+    invoke("island_glass", { on: theme === "glass" }).catch(() => {});
   }, [theme]);
   const [timeScale, setTimeScale] = useState(1);
   const [birth, setBirth] = useState(0);
@@ -597,6 +602,8 @@ export function Island() {
     const [w, h, r] =
       state.tab === "mirror"
         ? MIRROR_SIZE
+        : state.tab === "hub"
+        ? HUB_SIZE
         : state.tab === "widgets"
         ? WIDGETS_SIZE
         : state.tab === "web"

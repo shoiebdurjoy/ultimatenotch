@@ -15,6 +15,8 @@ export interface TabDef {
 /** In their default order. */
 export const TABS: readonly TabDef[] = [
   { id: "home", when: "always", hideable: false },
+  /** Everything Ultimate Notch adds, and the tabs' order: always offered. */
+  { id: "hub", when: "always", hideable: false },
   { id: "timer", when: "always", hideable: true },
   { id: "calendar", when: "content", hideable: true },
   { id: "agents", when: "content", hideable: true },

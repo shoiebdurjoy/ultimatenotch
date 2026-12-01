@@ -30,6 +30,15 @@ function WidgetsIcon() {
   );
 }
 
+function HubIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3.5c.6 4.2 2.3 5.9 6.5 6.5-4.2.6-5.9 2.3-6.5 6.5-.6-4.2-2.3-5.9-6.5-6.5 4.2-.6 5.9-2.3 6.5-6.5Z" />
+      <path d="M18.5 15.5c.3 1.6 1 2.3 2.5 2.5-1.5.2-2.2.9-2.5 2.5-.3-1.6-1-2.3-2.5-2.5 1.5-.2 2.2-.9 2.5-2.5Z" />
+    </svg>
+  );
+}
+
 function GlobeIcon() {
   return (
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
@@ -63,6 +72,8 @@ export function tabFace(id: Tab, labels: Messages["tabs"], hasMedia: boolean): {
       return { label: labels.controls, icon: <SlidersIcon size={17} /> };
     case "mirror":
       return { label: labels.mirror, icon: <MirrorIcon size={17} /> };
+    case "hub":
+      return { label: labels.hub, icon: <HubIcon /> };
     case "widgets":
       return { label: labels.widgets, icon: <WidgetsIcon /> };
     case "web":

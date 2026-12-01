@@ -97,6 +97,7 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .register_uri_scheme_protocol(media::ART_SCHEME, |_ctx, request| {
@@ -185,6 +186,7 @@ pub fn run() {
             calendar::calendar_refresh,
             calendar::calendar_check,
             island::set_island_region,
+            island::island_glass,
             island::passthrough::island_pass_through,
             island::island_shortcut_held,
             island::island_shortcut_recording,

@@ -1,0 +1,279 @@
+.hub {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  padding: 2px 16px 16px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to bottom, #000 90%, transparent);
+}
+
+.hub-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.hub-title {
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+.hub-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hub-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.hub-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hub-note {
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Look ---- */
+
+.hub-swatches {
+  display: flex;
+  gap: 8px;
+}
+
+.hub-swatch {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.25),
+    0 0 0 0 transparent;
+  cursor: pointer;
+  transition: box-shadow 200ms ease;
+}
+
+.hub-swatch--on {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 0 0 2px #0a84ff;
+}
+
+.hub-seg {
+  display: flex;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.hub-seg-item {
+  position: relative;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: rgba(255, 255, 255, 0.6);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hub-seg-item--on {
+  color: #fff;
+}
+
+.hub-seg-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.hub-seg-label {
+  position: relative;
+}
+
+/* ---- Tabs ---- */
+
+.hub-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hub-tab {
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
+  transition: opacity 200ms ease;
+}
+
+.hub-tab--hidden {
+  opacity: 0.4;
+}
+
+.hub-tab-face {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hub-tab--hidden .hub-tab-face span {
+  text-decoration: line-through;
+}
+
+.hub-arrow {
+  width: 18px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.hub-arrow:hover {
+  color: #fff;
+}
+
+/* ---- Chips, buttons, inputs ---- */
+
+.hub-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.82);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+.hub-chip--on {
+  background: rgba(10, 132, 255, 0.28);
+  color: #fff;
+}
+
+.hub-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.3);
+  transition: background-color 200ms ease, box-shadow 200ms ease;
+}
+
+.hub-chip--on .hub-dot {
+  background: #30d158;
+  box-shadow: 0 0 6px rgba(48, 209, 88, 0.8);
+}
+
+.hub-button {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hub-button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.hub-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.hub-input:focus {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.hub-narrow {
+  flex: 0 0 130px;
+}
+
+.hub-select {
+  flex: 0 0 140px;
+  color-scheme: dark;
+}
+
+.hub-tag {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.hub-tag:hover {
+  background: rgba(255, 69, 58, 0.25);
+}
+
+.hub-qr-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.hub-qr {
+  width: 96px;
+  height: 96px;
+  border-radius: 8px;
+}

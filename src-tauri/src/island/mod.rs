@@ -169,6 +169,13 @@ pub fn settings_monitors(app: AppHandle) -> Vec<MonitorInfo> {
         .collect()
 }
 
+/// Glass theme: Windows blurs what is behind the island. The region is
+/// rounded from the next update on, so the blur takes the island's shape.
+#[tauri::command]
+pub fn island_glass(window: WebviewWindow, on: bool) {
+    platform::set_island_glass(&window, on);
+}
+
 /// Limits drawing and hit-testing to `rects` (CSS pixels of the window).
 /// An empty list makes the whole window click-through and invisible.
 #[tauri::command]
