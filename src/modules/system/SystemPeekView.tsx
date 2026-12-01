@@ -23,6 +23,8 @@ export function systemPeekSize(peek: SystemPeek | null): Size {
       return [290, 38, 19];
     case "mic":
       return [250, 40, 20];
+    case "downloadDone":
+      return [330, 44, 22];
     case "copied":
       return [300, 40, 20];
     case "notification":
@@ -288,6 +290,7 @@ function Notification({ app, title, body, icon }: { app: string; title: string; 
 /** The peek for whatever the system just announced. */
 export function SystemPeekView() {
   const peek = useSystemPeek();
+  const t = useT().peeks;
   if (!peek) return null;
   switch (peek.kind) {
     case "power":
@@ -304,6 +307,20 @@ export function SystemPeekView() {
       return <Volume level={peek.level} muted={peek.muted} />;
     case "mic":
       return <Mic muted={peek.muted} />;
+    case "downloadDone":
+      return (
+        <div className="peek-row">
+          <motion.span className="peek-copied" initial={{ scale: 0.4 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 600, damping: 20 }}>
+            <CheckIcon size={13} />
+          </motion.span>
+          <span className="peek-text">
+            <span className="peek-caption">{t.downloaded}</span>
+            <span className="peek-snippet">
+              <span className="peek-snippet-text">{peek.name}</span>
+            </span>
+          </span>
+        </div>
+      );
     case "copied":
       return <Copied content={peek.content} preview={peek.preview} thumbnail={peek.thumbnail} />;
     case "notification":

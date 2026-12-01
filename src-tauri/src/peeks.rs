@@ -68,6 +68,9 @@ pub enum SystemPeek {
     /// Master volume, 0–100.
     #[serde(rename_all = "camelCase")]
     Volume { level: u8, muted: bool },
+    /// A download finished.
+    #[serde(rename_all = "camelCase")]
+    DownloadDone { name: String },
     /// The microphone was muted or unmuted (Ctrl+Alt+M).
     #[serde(rename_all = "camelCase")]
     Mic { muted: bool },
@@ -131,6 +134,7 @@ fn wanted(peek: &SystemPeek) -> bool {
         SystemPeek::Update { .. } => settings.general.check_updates,
         SystemPeek::Volume { .. } => settings.peeks.volume,
         SystemPeek::Mic { .. } => settings.peeks.mic,
+        SystemPeek::DownloadDone { .. } => true,
         SystemPeek::Copied { .. } => settings.clipboard.enabled,
         SystemPeek::Notification { .. } => {
             settings.notifications.enabled && settings.notifications.peek
@@ -165,6 +169,7 @@ fn kind_name(peek: &SystemPeek) -> &'static str {
         SystemPeek::Update { .. } => "update",
         SystemPeek::Volume { .. } => "volume",
         SystemPeek::Mic { .. } => "mic",
+        SystemPeek::DownloadDone { .. } => "download done",
         SystemPeek::Copied { .. } => "copied",
         SystemPeek::Notification { .. } => "notification",
     }

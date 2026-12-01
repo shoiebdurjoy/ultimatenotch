@@ -13,6 +13,7 @@ import { GAME_STRIP_SIZE, GameStrip } from "../modules/game/GameStrip";
 import { WIDGETS_SIZE, WidgetsView } from "../modules/widgets/WidgetsView";
 import { WebView, webSize } from "../modules/widgets/WebView";
 import { HUB_SIZE, HubView } from "../modules/hub/HubView";
+import { DOWNLOADS_SIZE, DownloadsView } from "../modules/downloads/DownloadsView";
 import { useObsConnection } from "../modules/stream/obs";
 import { BIRTH, MAX_ISLAND_HEIGHT, targetBox, targetFor, type ShellTarget, type Size } from "./geometry";
 import { IslandShell } from "./IslandShell";
@@ -198,6 +199,7 @@ function viewFor(
       if (tab === "notifications") return { key: "expanded:notifications", content: <NotificationsView /> };
       if (tab === "controls") return { key: "expanded:controls", content: <ControlsView /> };
       if (tab === "hub") return { key: "expanded:hub", content: <HubView /> };
+      if (tab === "downloads") return { key: "expanded:downloads", content: <DownloadsView /> };
       if (tab === "widgets") return { key: "expanded:widgets", content: <WidgetsView /> };
       if (tab === "web") return { key: "expanded:web", content: <WebView /> };
       if (welcome) return { key: "expanded:welcome", content: <WelcomeTour /> };
@@ -604,6 +606,8 @@ export function Island() {
         ? MIRROR_SIZE
         : state.tab === "hub"
         ? HUB_SIZE
+        : state.tab === "downloads"
+        ? DOWNLOADS_SIZE
         : state.tab === "widgets"
         ? WIDGETS_SIZE
         : state.tab === "web"

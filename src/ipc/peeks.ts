@@ -9,6 +9,7 @@ export type SystemPeek =
   | { kind: "update"; version: string }
   | { kind: "volume"; level: number; muted: boolean }
   | { kind: "mic"; muted: boolean }
+  | { kind: "downloadDone"; name: string }
   | { kind: "copied"; content: "text" | "link" | "image" | "files"; preview: string; thumbnail: string | null }
   | { kind: "notification"; id: number; app: string; title: string; body: string; icon: string | null };
 

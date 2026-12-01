@@ -29,6 +29,7 @@ const FOCUS_CHECK: Duration = Duration::from_millis(400);
 const APPS_FRESH_FOR: Duration = Duration::from_secs(60);
 
 /// An app as the platform lists it.
+#[derive(Clone)]
 pub struct LaunchApp {
     pub name: String,
     /// What opens it (an app user model id, or a path).

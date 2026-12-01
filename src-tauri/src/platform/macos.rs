@@ -327,3 +327,5 @@ pub fn set_taskbar_autohide(_on: bool) {}
 pub fn open_start_menu() {}
 
 pub fn set_island_glass(_window: &tauri::WebviewWindow, _on: bool) {}
+
+pub fn deck_type(_text: &str) {}

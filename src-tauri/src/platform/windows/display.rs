@@ -207,6 +207,68 @@ pub fn round_window(window: &tauri::WebviewWindow) {
     };
 }
 
+/// The keys of a phone Deck shortcut: modifiers held, then the key.
+fn chord(key: crate::deck::Key) -> Vec<windows::Win32::UI::Input::KeyboardAndMouse::INPUT> {
+    use crate::deck::Key;
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let (mods, vk): (&[VIRTUAL_KEY], VIRTUAL_KEY) = match key {
+        Key::Enter => (&[], VK_RETURN),
+        Key::Backspace => (&[], VK_BACK),
+        Key::Escape => (&[], VK_ESCAPE),
+        Key::Tab => (&[], VK_TAB),
+        Key::Space => (&[], VK_SPACE),
+        Key::Up => (&[], VK_UP),
+        Key::Down => (&[], VK_DOWN),
+        Key::Left => (&[], VK_LEFT),
+        Key::Right => (&[], VK_RIGHT),
+        Key::AltTab => (&[VK_MENU], VK_TAB),
+        Key::ShowDesktop => (&[VK_LWIN], VIRTUAL_KEY(u16::from(b'D'))),
+        Key::Copy => (&[VK_CONTROL], VIRTUAL_KEY(u16::from(b'C'))),
+        Key::Paste => (&[VK_CONTROL], VIRTUAL_KEY(u16::from(b'V'))),
+        Key::Undo => (&[VK_CONTROL], VIRTUAL_KEY(u16::from(b'Z'))),
+        Key::SelectAll => (&[VK_CONTROL], VIRTUAL_KEY(u16::from(b'A'))),
+        Key::CloseWindow => (&[VK_MENU], VK_F4),
+        Key::Fullscreen => (&[], VK_F11),
+    };
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, time: 0, dwExtraInfo: 0 },
+        },
+    };
+    let mut out: Vec<INPUT> = mods.iter().map(|m| key(*m, false)).collect();
+    out.push(key(vk, false));
+    out.push(key(vk, true));
+    out.extend(mods.iter().rev().map(|m| key(*m, true)));
+    out
+}
+
+/// Types text into the window in front, any language (Unicode key events).
+pub fn deck_type(text: &str) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY,
+    };
+    let inputs: Vec<INPUT> = text
+        .encode_utf16()
+        .flat_map(|unit| {
+            [false, true].map(|up| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VIRTUAL_KEY(0),
+                        wScan: unit,
+                        dwFlags: if up { KEYEVENTF_UNICODE | KEYEVENTF_KEYUP } else { KEYEVENTF_UNICODE },
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            })
+        })
+        .collect();
+    // SAFETY: fully built Unicode key events.
+    unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+}
+
 /// Plays a phone Deck input: a pointer move, a click, a scroll, a media key.
 pub fn deck_input(input: crate::deck::DeckInput) {
     use crate::deck::DeckInput;
@@ -246,6 +308,19 @@ pub fn deck_input(input: crate::deck::DeckInput) {
         DeckInput::VolumeUp => press(VK_VOLUME_UP),
         DeckInput::VolumeDown => press(VK_VOLUME_DOWN),
         DeckInput::Mute => press(VK_VOLUME_MUTE),
+        DeckInput::Key(k) => chord(k),
+        DeckInput::Lock => {
+            // SAFETY: locks this session, as Win+L does.
+            let _ = unsafe { windows::Win32::System::Shutdown::LockWorkStation() };
+            return;
+        }
+        DeckInput::ScreenOff => {
+            use windows::Win32::Foundation::{LPARAM, WPARAM};
+            use windows::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, SC_MONITORPOWER, SendNotifyMessageW, WM_SYSCOMMAND};
+            // SAFETY: the documented "monitors off" broadcast.
+            let _ = unsafe { SendNotifyMessageW(HWND_BROADCAST, WM_SYSCOMMAND, WPARAM(SC_MONITORPOWER as usize), LPARAM(2)) };
+            return;
+        }
     };
     // SAFETY: a slice of fully built inputs and their size.
     unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };

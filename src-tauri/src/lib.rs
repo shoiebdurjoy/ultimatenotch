@@ -7,6 +7,7 @@ mod companion;
 mod controls;
 mod deck;
 mod dock;
+mod downloads;
 mod drawer;
 mod files;
 mod game;
@@ -146,6 +147,7 @@ pub fn run() {
             game::start(app.handle());
             wallpaper::restore(app.handle());
             dock::restore(app.handle());
+            downloads::start(app.handle());
             island::start_shortcut(app.handle());
             files::start();
             apply::at_start(app.handle());
@@ -249,6 +251,13 @@ pub fn run() {
             deck::deck_start,
             wallpaper::wallpaper_set,
             dock::dock_set,
+            downloads::downloads_list,
+            downloads::downloads_add,
+            downloads::downloads_pause,
+            downloads::downloads_resume,
+            downloads::downloads_remove,
+            downloads::downloads_reveal,
+            downloads::downloads_find,
             dock::dock_start_menu,
             deck::deck_stop,
             drawer::drawer_close,
