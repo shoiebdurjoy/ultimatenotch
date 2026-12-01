@@ -20,7 +20,7 @@ use tauri::WebviewWindow;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Foundation::POINT;
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
+    CombineRgn, CreateRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -150,27 +150,14 @@ pub fn pointer() -> Option<(i32, i32, bool)> {
 /// Sets the window region to the union of `rects` (physical window pixels).
 pub fn set_island_region(window: &WebviewWindow, rects: &[PhysRect]) {
     let Some(hwnd) = hwnd(window) else { return };
-    let glass = GLASS.load(Ordering::Relaxed);
     // SAFETY: the regions are created and freed here; after a successful
     // SetWindowRgn the system owns `region`, so it is only freed on failure.
     unsafe {
         let region = CreateRectRgn(0, 0, 0, 0);
         for r in rects {
-            if glass {
-                // The blur fills the region: shape it like the island, square
-                // on top (against the screen's edge), rounded below.
-                let radius = glass_radius(r.height, window.scale_factor().unwrap_or(1.0));
-                let top = CreateRectRgn(r.x, r.y, r.x + r.width, r.y + r.height - radius);
-                let round = CreateRoundRectRgn(r.x, r.y, r.x + r.width + 1, r.y + r.height + 1, radius * 2, radius * 2);
-                CombineRgn(Some(region), Some(region), Some(top), RGN_OR);
-                CombineRgn(Some(region), Some(region), Some(round), RGN_OR);
-                let _ = DeleteObject(top.into());
-                let _ = DeleteObject(round.into());
-            } else {
-                let part = CreateRectRgn(r.x, r.y, r.x + r.width, r.y + r.height);
-                CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
-                let _ = DeleteObject(part.into());
-            }
+            let part = CreateRectRgn(r.x, r.y, r.x + r.width, r.y + r.height);
+            CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
+            let _ = DeleteObject(part.into());
         }
         if SetWindowRgn(hwnd, Some(region), true) == 0 {
             log::warn!("SetWindowRgn failed");
@@ -179,57 +166,30 @@ pub fn set_island_region(window: &WebviewWindow, rects: &[PhysRect]) {
     }
 }
 
-/// Glass: Windows blurs what is behind the island (acrylic).
-static GLASS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// The island's corner radius for a height: a pill is round, a panel 28 px.
-pub fn glass_radius(height: i32, scale: f64) -> i32 {
-    (height / 2).min((28.0 * scale).round() as i32).max(1)
+/// Glass: Windows blurs what is behind the island, in a layer of its own
+/// shaped like it (see `backdrop`). Off: the layer hides.
+pub fn set_island_glass(window: &WebviewWindow, on: bool) {
+    // Earlier versions put acrylic on the island window itself: undone.
+    if let Some(hwnd) = hwnd(window) {
+        super::backdrop::acrylic(hwnd, false);
+    }
+    if !on {
+        super::backdrop::hide_backdrop(0);
+        super::backdrop::hide_backdrop(1);
+    }
 }
 
-/// Turns Windows' acrylic blur behind the island on or off. The older
-/// composition call, as Windows 11's backdrop types ignore layered windows.
-pub fn set_island_glass(window: &WebviewWindow, on: bool) {
-    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-    use windows::core::{s, w};
-    #[repr(C)]
-    struct Accent {
-        state: u32,
-        flags: u32,
-        /// AABBGGRR tint over the blur.
-        color: u32,
-        animation: u32,
+/// The glass under the island's shape now (physical window pixels).
+pub fn place_island_glass(window: &WebviewWindow, x: i32, y: i32, width: i32, height: i32, radius: i32) {
+    if let Some(island) = hwnd(window) {
+        super::backdrop::place_backdrop(0, island, x, y, width, height, radius, false);
     }
-    #[repr(C)]
-    struct Data {
-        attribute: u32,
-        data: *mut c_void,
-        size: usize,
-    }
-    type SetComposition = unsafe extern "system" fn(HWND, *mut Data) -> i32;
-    const ACCENT_ACRYLIC: u32 = 4;
-    const WCA_ACCENT_POLICY: u32 = 19;
-    let Some(hwnd) = hwnd(window) else { return };
-    GLASS.store(on, Ordering::Relaxed);
-    // SAFETY: user32's long-standing export, checked for presence; the
-    // structs follow its layout as used by Windows' own shell.
-    unsafe {
-        let Ok(user32) = GetModuleHandleW(w!("user32.dll")) else { return };
-        let Some(proc) = GetProcAddress(user32, s!("SetWindowCompositionAttribute")) else { return };
-        let set: SetComposition = std::mem::transmute(proc);
-        let mut accent = Accent {
-            state: if on { ACCENT_ACRYLIC } else { 0 },
-            flags: 0,
-            // A deep, cool tint: dark enough for white text on any wallpaper.
-            color: 0x6614_1210,
-            animation: 0,
-        };
-        let mut data = Data {
-            attribute: WCA_ACCENT_POLICY,
-            data: (&raw mut accent).cast(),
-            size: size_of::<Accent>(),
-        };
-        set(hwnd, &mut data);
+}
+
+/// The glass under the dock: the whole dock pill, rounded all round.
+pub fn place_dock_glass(window: &WebviewWindow, x: i32, y: i32, width: i32, height: i32, radius: i32) {
+    if let Some(dock) = hwnd(window) {
+        super::backdrop::place_backdrop(1, dock, x, y, width, height, radius, true);
     }
 }
 

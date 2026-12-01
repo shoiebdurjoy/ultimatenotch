@@ -329,3 +329,7 @@ pub fn open_start_menu() {}
 pub fn set_island_glass(_window: &tauri::WebviewWindow, _on: bool) {}
 
 pub fn deck_type(_text: &str) {}
+
+pub fn place_island_glass(_w: &tauri::WebviewWindow, _x: i32, _y: i32, _width: i32, _height: i32, _radius: i32) {}
+
+pub fn place_dock_glass(_w: &tauri::WebviewWindow, _x: i32, _y: i32, _width: i32, _height: i32, _radius: i32) {}

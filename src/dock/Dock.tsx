@@ -8,6 +8,7 @@ import { motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { getLauncherApps, launchApp, type LauncherApp } from "../ipc/launcher";
 import { useSettings } from "../settings/store";
+import { useGlassShape } from "../island/glass";
 import "./dock.css";
 
 const spring = { type: "spring", stiffness: 520, damping: 30 } as const;
@@ -62,6 +63,11 @@ export function Dock() {
   }, []);
   const shown = useMemo(() => pinned(apps, names), [apps, names]);
   const time = useClock();
+  const theme = useSettings().general.theme;
+  useGlassShape(theme === "glass", ".dock");
+  useEffect(() => {
+    document.documentElement.dataset.islandTheme = theme;
+  }, [theme]);
   return (
     <motion.div className="dock" initial={{ y: 70, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ ...spring, delay: 0.1 }}>
       <motion.button className="dock-start" title="Start" whileTap={{ scale: 0.9 }} transition={spring} onClick={() => invoke("dock_start_menu").catch(() => {})}>

@@ -194,6 +194,12 @@ pub enum Theme {
     Glass,
 }
 
+impl Theme {
+    pub fn is_glass(self) -> bool {
+        self == Theme::Glass
+    }
+}
+
 /// How big the island is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]

@@ -35,15 +35,21 @@ pub fn dock_set(app: AppHandle, on: bool, hide_taskbar: bool) -> Result<(), Stri
     } else if !hide_taskbar {
         restore_taskbar();
     }
-    if app.get_webview_window(LABEL).is_some() {
-        return Ok(());
-    }
     let monitor = app
         .primary_monitor()
         .map_err(|e| e.to_string())?
         .ok_or("no screen")?;
     let scale = monitor.scale_factor();
-    let (pos, size) = (monitor.position(), monitor.size());
+    // Above Windows' taskbar while it shows; on the screen's edge when it hides.
+    let area = monitor.work_area();
+    let (pos, size) = if hide_taskbar { (*monitor.position(), *monitor.size()) } else { (area.position, area.size) };
+    let x = f64::from(pos.x) + (f64::from(size.width) - WIDTH * scale) / 2.0;
+    let y = f64::from(pos.y) + f64::from(size.height) - (HEIGHT + BOTTOM) * scale;
+    let at = tauri::PhysicalPosition::new(x.round() as i32, y.round() as i32);
+    // Already shown: only moved (the taskbar was hidden or shown again).
+    if let Some(window) = app.get_webview_window(LABEL) {
+        return window.set_position(at).map_err(|e| e.to_string());
+    }
     let window = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("dock.html".into()))
         .title("Ultimate Notch dock")
         .inner_size(WIDTH, HEIGHT)
@@ -57,11 +63,7 @@ pub fn dock_set(app: AppHandle, on: bool, hide_taskbar: bool) -> Result<(), Stri
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
-    let x = f64::from(pos.x) + (f64::from(size.width) - WIDTH * scale) / 2.0;
-    let y = f64::from(pos.y) + f64::from(size.height) - (HEIGHT + BOTTOM) * scale;
-    window
-        .set_position(tauri::PhysicalPosition::new(x.round() as i32, y.round() as i32))
-        .map_err(|e| e.to_string())?;
+    window.set_position(at).map_err(|e| e.to_string())?;
     window.show().map_err(|e| e.to_string())
 }
 

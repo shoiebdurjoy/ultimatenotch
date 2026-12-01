@@ -176,6 +176,21 @@ pub fn island_glass(window: WebviewWindow, on: bool) {
     platform::set_island_glass(&window, on);
 }
 
+/// Where the glass goes: the island's (or the dock's) shape now, in CSS
+/// pixels of its window, sent as it animates. A zero size hides it.
+#[tauri::command]
+pub fn glass_shape(window: WebviewWindow, x: f64, y: f64, width: f64, height: f64, radius: f64) {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let px = |v: f64| (v * scale).round() as i32;
+    let glass = crate::settings::get().general.theme.is_glass();
+    let (w, h) = if glass { (px(width), px(height)) } else { (0, 0) };
+    if window.label() == "dock" {
+        platform::place_dock_glass(&window, px(x), px(y), w, h, px(radius));
+    } else {
+        platform::place_island_glass(&window, px(x), px(y), w, h, px(radius));
+    }
+}
+
 /// Limits drawing and hit-testing to `rects` (CSS pixels of the window).
 /// An empty list makes the whole window click-through and invisible.
 #[tauri::command]

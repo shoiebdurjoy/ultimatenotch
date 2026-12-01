@@ -15,6 +15,7 @@ import { WebView, webSize } from "../modules/widgets/WebView";
 import { HUB_SIZE, HubView } from "../modules/hub/HubView";
 import { DOWNLOADS_SIZE, DownloadsView } from "../modules/downloads/DownloadsView";
 import { useObsConnection } from "../modules/stream/obs";
+import { useGlassShape } from "./glass";
 import { BIRTH, MAX_ISLAND_HEIGHT, targetBox, targetFor, type ShellTarget, type Size } from "./geometry";
 import { IslandShell } from "./IslandShell";
 import { useMedia } from "../modules/media/store";
@@ -340,6 +341,7 @@ export function Island() {
   }, []);
 
   useObsConnection();
+  useGlassShape(settings.general.theme === "glass", ".island-clip", !state.visible);
   useFileDrop(controller);
   useMediaActivity(controller, dispatch);
   useSystemPeeks(controller);

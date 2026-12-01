@@ -4,6 +4,7 @@
 mod agent_pipe;
 mod agent_window;
 mod autostart;
+mod backdrop;
 mod bluetooth;
 mod clipboard;
 mod controls;
@@ -45,7 +46,7 @@ pub use display::{deck_type, open_start_menu, set_taskbar_autohide, taskbar_auto
 pub use file_drop::watch_file_drops;
 pub use island::reassert_topmost as raise_island;
 pub use island::{
-    pointer, prepare_island_window, set_island_click_through, set_island_glass, set_island_region, show_island_window,
+    pointer, prepare_island_window, set_island_click_through, place_dock_glass, place_island_glass, set_island_glass, set_island_region, show_island_window,
 };
 pub use language::system_prefers_french;
 pub use launcher::{
