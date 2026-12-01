@@ -5,7 +5,7 @@
 // https://github.com/SehajveerSingh2005/bloom), Copyright © 2026 Sehajveer
 // Singh, GPL-3.0-only: the cover flip between tracks, the skip buttons' push
 // animation and the seekable progress bar.
-// Changes: driven by Quiera's media store and module sizes; own glyphs
+// Changes: driven by Ultimate Notch's media store and module sizes; own glyphs
 // instead of SF Symbols; commands sent at once instead of after the skip
 // animation; progress drawn per frame with a transform; new layout with
 // synced lyrics, shuffle and repeat; accent colour from the cover.

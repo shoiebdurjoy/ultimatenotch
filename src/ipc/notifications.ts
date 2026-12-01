@@ -10,6 +10,8 @@ export interface NotificationItem {
   arrivedAt: number;
   /** The app's icon URL. */
   icon: string | null;
+  /** Gone from Windows' centre: kept here as history. */
+  gone: boolean;
 }
 
 export const getNotifications = () => invoke<NotificationItem[]>("notifications_items");

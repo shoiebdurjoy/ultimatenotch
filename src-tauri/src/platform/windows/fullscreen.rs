@@ -25,7 +25,7 @@ pub struct Foreground {
     pub covers_monitor: bool,
     /// Maximized: a normal window, even when it covers the monitor (auto-hide taskbar).
     pub zoomed: bool,
-    /// The desktop, the taskbar, a tool window (Alt+Tab, flyouts) or Quiera itself.
+    /// The desktop, the taskbar, a tool window (Alt+Tab, flyouts) or Ultimate Notch itself.
     pub ignored: bool,
 }
 

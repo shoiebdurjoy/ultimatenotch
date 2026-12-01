@@ -62,12 +62,15 @@ pub enum SystemPeek {
     },
     #[serde(rename_all = "camelCase")]
     CapsLock { on: bool },
-    /// A new version of Quiera is out.
+    /// A new version of Ultimate Notch is out.
     #[serde(rename_all = "camelCase")]
     Update { version: String },
     /// Master volume, 0–100.
     #[serde(rename_all = "camelCase")]
     Volume { level: u8, muted: bool },
+    /// The microphone was muted or unmuted (Ctrl+Alt+M).
+    #[serde(rename_all = "camelCase")]
+    Mic { muted: bool },
     /// Something was copied: the start of the text, or the image.
     #[serde(rename_all = "camelCase")]
     Copied {
@@ -127,6 +130,7 @@ fn wanted(peek: &SystemPeek) -> bool {
         SystemPeek::CapsLock { .. } => settings.peeks.caps_lock,
         SystemPeek::Update { .. } => settings.general.check_updates,
         SystemPeek::Volume { .. } => settings.peeks.volume,
+        SystemPeek::Mic { .. } => settings.peeks.mic,
         SystemPeek::Copied { .. } => settings.clipboard.enabled,
         SystemPeek::Notification { .. } => {
             settings.notifications.enabled && settings.notifications.peek
@@ -160,6 +164,7 @@ fn kind_name(peek: &SystemPeek) -> &'static str {
         SystemPeek::CapsLock { .. } => "caps lock",
         SystemPeek::Update { .. } => "update",
         SystemPeek::Volume { .. } => "volume",
+        SystemPeek::Mic { .. } => "mic",
         SystemPeek::Copied { .. } => "copied",
         SystemPeek::Notification { .. } => "notification",
     }

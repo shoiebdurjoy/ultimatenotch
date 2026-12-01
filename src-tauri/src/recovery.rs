@@ -1,5 +1,5 @@
 //! Recovery after the web view fails: reload the page when only its renderer
-//! died; relaunch Quiera when the whole web view is gone (WebView2 cannot
+//! died; relaunch Ultimate Notch when the whole web view is gone (WebView2 cannot
 //! build a new one in the same process). Gives up and quits cleanly when
 //! failures keep coming, instead of looping.
 
@@ -12,11 +12,11 @@ use tauri::{AppHandle, Manager};
 use crate::island;
 use crate::platform::{self, WebviewFailure};
 
-/// Passed to a relaunched Quiera with the PID it must wait for, so the
+/// Passed to a relaunched Ultimate Notch with the PID it must wait for, so the
 /// single-instance guard of the old process is gone before it starts.
 const RELAUNCH_ARG: &str = "--relaunch-after";
 
-/// A relaunched Quiera that fails again this soon gives up.
+/// A relaunched Ultimate Notch that fails again this soon gives up.
 const RELAUNCH_GRACE: Duration = Duration::from_secs(30);
 
 /// Allows at most `limit` recoveries within `window`.
@@ -126,11 +126,11 @@ fn relaunch(handle: &AppHandle) {
     });
     match spawned {
         Ok(child) => {
-            log::warn!("relaunching Quiera (new PID {})", child.id());
+            log::warn!("relaunching Ultimate Notch (new PID {})", child.id());
             handle.exit(0);
         }
         Err(e) => {
-            log::error!("could not relaunch Quiera: {e}; quitting");
+            log::error!("could not relaunch Ultimate Notch: {e}; quitting");
             handle.exit(1);
         }
     }

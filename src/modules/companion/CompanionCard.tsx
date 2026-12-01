@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { agentKeyboard, type AgentUsage } from "../../ipc/agents";
 import {
   addReminder,
-  companionBreakDone,
-  focusCompanion,
   getCompanionNote,
   getCompanionStatus,
   getHistory,
@@ -21,7 +19,7 @@ import { useT } from "../../i18n";
 import { updateSettings, useSettings } from "../../settings/store";
 import { formatSpan } from "./format";
 import { useLang } from "../../i18n";
-import { getClaudeUsage, onClaudeUsage, type ClaudeUsage } from "../../ipc/claudeUsage";
+import { calibrateClaude, getClaudeUsage, onClaudeUsage, type ClaudeUsage } from "../../ipc/claudeUsage";
 import { AwakeGlyph } from "./useCompanion";
 import { Pet, type PetMood, type Trick } from "./pet/Pet";
 import type { Learned } from "./pet/learn";
@@ -29,6 +27,7 @@ import { line, type Persona, type Say } from "./pet/lines";
 import { setAwakeState, setCardPane, setCompanionStatus, setReminderList, useCompanionRuntime, type CardPane } from "./store";
 import { appName, dateKey, weekReview } from "./week";
 import { clean, scanClean, type CleanItem } from "../../ipc/tools";
+import { getPcLive, mbit, rate, runSpeedTest, size, type PcLive, type SpeedTest } from "../../ipc/pc";
 import { hasTodos, parseNote, toggleTodo } from "./note";
 
 /** The open card re-reads the backend's counts this often. */
@@ -124,7 +123,7 @@ export function CompanionCard({ mood, reduced, usage, learned, persona }: { mood
   const later = (ms: number, run: () => void) => timers.current.push(setTimeout(run, ms));
   const speak = (what: Say, vars?: Record<string, string | number>) => {
     const text = line(what, persona, lang, vars);
-    if (!text) return;
+    if (!text || !pet.speech) return;
     setSaid(text.replaceAll("{name}", pet.name));
     later(Math.min(6000, 2200 + text.length * 45), () => setSaid(null));
   };
@@ -158,6 +157,7 @@ export function CompanionCard({ mood, reduced, usage, learned, persona }: { mood
           mood={moment ?? mood}
           still={reduced}
           cue={cue}
+          tempo={pet.tempo}
           className="companion-pet"
           label={t.petIt(pet.name)}
           onClick={stop(petIt)}
@@ -385,6 +385,44 @@ function UsageRow({ label, pct, estimated, resetsAt, fallback }: { label: string
   );
 }
 
+/** One-time calibration from the shares the Claude app shows. */
+function MatchClaude() {
+  const t = useT().companion.usage;
+  const [five, setFive] = useState("");
+  const [week, setWeek] = useState("");
+  const [done, setDone] = useState(false);
+  const num = (s: string) => {
+    const n = Number(s);
+    return s.trim() === "" || !Number.isFinite(n) ? null : Math.min(100, Math.max(0, n));
+  };
+  const save = () => {
+    const f = num(five);
+    const w = num(week);
+    if (f === null && w === null) return;
+    calibrateClaude(f, w)
+      .then(() => {
+        setDone(true);
+        setFive("");
+        setWeek("");
+      })
+      .catch(() => {});
+  };
+  return (
+    <details className="companion-match" onClick={(e) => e.stopPropagation()}>
+      <summary>{t.match}</summary>
+      <p className="companion-empty companion-empty--small">{t.matchHint}</p>
+      <div className="companion-match-row">
+        <input type="number" min={0} max={100} placeholder={t.matchFive} aria-label={t.matchFive} value={five} onChange={(e) => setFive(e.target.value)} />
+        <input type="number" min={0} max={100} placeholder={t.matchWeek} aria-label={t.matchWeek} value={week} onChange={(e) => setWeek(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} />
+        <button className="companion-chip" onClick={save}>
+          {t.matchSave}
+        </button>
+      </div>
+      {done && <p className="companion-empty companion-empty--small">{t.matched}</p>}
+    </details>
+  );
+}
+
 function UsagePane({ usage, name }: { usage: readonly AgentUsage[]; name(agent: string): string }) {
   const t = useT().companion.usage;
   const claude = useClaudeUsage();
@@ -399,6 +437,7 @@ function UsagePane({ usage, name }: { usage: readonly AgentUsage[]; name(agent: 
           <UsageRow label={t.week} pct={claude.week.pct} estimated={claude.week.estimated} resetsAt={claude.week.resetsAt} fallback={t.tokens(tokens(claude.week.tokens))} />
           {learning && <p className="companion-empty companion-empty--small">{t.calibrate}</p>}
           {!learning && !claude.exact && <p className="companion-empty companion-empty--small">{t.estimated}</p>}
+          {!claude.exact && <MatchClaude />}
         </div>
       )}
       {others.map((u) => (
@@ -526,7 +565,6 @@ export function ToolsPanel() {
   const now = Date.now();
   const apply = (call: Promise<CompanionStatus>) => call.then(setCompanionStatus).catch(() => {});
   const snoozed = status && status.snoozedUntil > now ? status.snoozedUntil : 0;
-  const focusLeft = status && status.focusUntil > now ? Math.ceil((status.focusUntil - now) / MIN) : 0;
   const setReminders = (change: Partial<typeof settings>) => updateSettings((s) => ({ ...s, companion: { ...s.companion, ...change } })).catch(() => {});
   const chooseAwake = (minutes: number | null) => {
     setAwake(minutes).then(setAwakeState).catch(() => {});
@@ -538,26 +576,7 @@ export function ToolsPanel() {
     <div className="companion-tools">
       <section className="companion-tool">
         <h4>{t.tools.focus}</h4>
-        <div className="companion-actions">
-          {focusLeft > 0 ? (
-            <button className="nudge-button nudge-button--main" onClick={stop(() => apply(focusCompanion(0)))}>
-              {t.focusLeft(focusLeft)} ✕
-            </button>
-          ) : (
-            <>
-              <button className="nudge-button nudge-button--main" onClick={stop(() => apply(focusCompanion(25)))}>
-                {t.focus(25)}
-              </button>
-              <button className="nudge-button" onClick={stop(() => apply(focusCompanion(50)))}>
-                {t.focus(50)}
-              </button>
-            </>
-          )}
-          <button className="nudge-button" onClick={stop(() => apply(companionBreakDone()))}>
-            {t.tookBreak}
-          </button>
-        </div>
-
+        <p className="companion-empty companion-empty--small">{t.tools.auto}</p>
         <div className="companion-reminders">
           {awakeMenu ? (
             <>
@@ -606,11 +625,11 @@ export function ToolsPanel() {
 
       </section>
       <section className="companion-tool">
-        <CleanTool />
+        <InternetTool />
       </section>
       <section className="companion-tool">
-        <h4>{t.tools.more}</h4>
-        <div className="companion-reminders">
+        <CleanTool />
+        <div className="companion-reminders companion-tool-foot">
           <button className="companion-chip" onClick={stop(() => openNightLight().catch(() => {}))}>
             {t.tools.nightLight}
           </button>
@@ -618,13 +637,67 @@ export function ToolsPanel() {
             {t.tools.unsaved}
           </button>
         </div>
-        {unsaved && <p className="companion-empty">{unsaved.length ? t.unsaved.text(unsaved.join(", ")) : t.tools.allSaved}</p>}
+        {unsaved && <p className="companion-empty companion-empty--small">{unsaved.length ? t.unsaved.text(unsaved.join(", ")) : t.tools.allSaved}</p>}
       </section>
     </div>
   );
 }
 
 const gb = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`);
+
+/** Live internet speed, a speed test, downloads and exports in progress, and the graphics load. */
+function InternetTool() {
+  const t = useT().companion.tools;
+  const [live, setLive] = useState<PcLive | null>(null);
+  const [test, setTest] = useState<SpeedTest | "running" | "failed" | null>(null);
+  useEffect(() => {
+    let on = true;
+    const look = () => getPcLive(true).then((l) => on && setLive(l)).catch(() => {});
+    look();
+    const id = setInterval(look, 1000);
+    return () => {
+      on = false;
+      clearInterval(id);
+    };
+  }, []);
+  const startTest = () => {
+    setTest("running");
+    runSpeedTest().then(setTest).catch(() => setTest("failed"));
+  };
+  const busy = (live?.downloads.length ?? 0) + (live?.exports.length ?? 0) > 0;
+  return (
+    <>
+      <h4>{t.internet}</h4>
+      <div className="companion-speed" title={t.pingHint}>
+        <span><small>↓</small> {live ? mbit(live.downBps) : "–"}</span>
+        <span><small>↑</small> {live ? mbit(live.upBps) : "–"}</span>
+      </div>
+      <p className="companion-speed-sub">
+        {live?.pingMs != null ? `${live.pingMs} ms` : "–"} · {t.gpu} {live?.gpu != null ? `${live.gpu}%` : t.gpuNone}
+      </p>
+      {busy && (
+        <ul className="companion-live-list">
+          {live!.exports.map((e) => (
+            <li key={e.app}>
+              <span className="companion-live-name">{t.exportFor(e.app, e.minutes)}</span>
+            </li>
+          ))}
+          {live!.downloads.map((d) => (
+            <li key={d.name}>
+              <span className="companion-live-name" title={d.name}>{d.name}</span>
+              <span>{size(d.bytes)}{d.bps ? ` · ${rate(d.bps)}` : ""}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="companion-reminders companion-tool-foot">
+        <button className="companion-chip" disabled={test === "running"} title={t.testHint} onClick={stop(startTest)}>
+          {test === "running" ? t.testing : test && typeof test === "object" ? t.tested(String(test.downMbps), String(test.upMbps), test.pingMs) : test === "failed" ? t.testFailed : t.speedTest}
+        </button>
+      </div>
+    </>
+  );
+}
 
 /** Clean up: scans first, shows sizes, cleans only what is ticked. */
 function CleanTool() {

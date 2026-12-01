@@ -85,7 +85,7 @@ unsafe fn run(handler: Handler) -> windows::core::Result<()> {
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW,
             class,
-            w!("Quiera system events"),
+            w!("Ultimate Notch system events"),
             WS_POPUP,
             0,
             0,

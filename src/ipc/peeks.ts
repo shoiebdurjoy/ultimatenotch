@@ -8,7 +8,8 @@ export type SystemPeek =
   | { kind: "capsLock"; on: boolean }
   | { kind: "update"; version: string }
   | { kind: "volume"; level: number; muted: boolean }
-  | { kind: "copied"; content: "text" | "link" | "image"; preview: string; thumbnail: string | null }
+  | { kind: "mic"; muted: boolean }
+  | { kind: "copied"; content: "text" | "link" | "image" | "files"; preview: string; thumbnail: string | null }
   | { kind: "notification"; id: number; app: string; title: string; body: string; icon: string | null };
 
 export function onSystemPeek(callback: (peek: SystemPeek) => void): Promise<UnlistenFn> {

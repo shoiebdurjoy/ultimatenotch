@@ -2,7 +2,7 @@
 //! too, so an app without an icon is not asked for again at every keystroke,
 //! but it is asked again later: the shell may not have had the icon yet (at
 //! sign-in, before Explorer is ready), and a miss kept for good left apps
-//! with a letter instead of their icon until Quiera restarted.
+//! with a letter instead of their icon until Ultimate Notch restarted.
 
 use std::collections::HashMap;
 use std::sync::Mutex;

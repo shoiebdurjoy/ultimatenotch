@@ -63,6 +63,10 @@ pub fn capture_in_use() -> bool {
     false
 }
 
+pub fn capture_kinds() -> (bool, bool) {
+    (false, false)
+}
+
 pub fn hold_awake(_on: bool) {}
 
 pub fn foreground_app() -> Option<super::ForegroundApp> {
@@ -261,3 +265,45 @@ pub fn recycle_bin_size() -> Option<(u64, u64)> {
 }
 
 pub fn empty_recycle_bin() {}
+
+pub fn mic_muted() -> Option<bool> {
+    None
+}
+
+pub fn set_mic_mute(_muted: bool) -> Result<(), String> {
+    Err("not supported".into())
+}
+
+pub fn watch_capture(_changed: impl Fn(bool, bool) + Send + 'static) {}
+
+pub fn on_mic_hotkey(_handler: impl Fn() + Send + Sync + 'static) {}
+
+pub fn set_mic_hotkey(_on: bool) -> bool {
+    false
+}
+
+pub fn brightness() -> Option<u8> {
+    None
+}
+
+pub fn set_brightness(_level: u8) -> Result<(), String> {
+    Err("not supported".into())
+}
+
+pub fn warmth() -> u8 {
+    0
+}
+
+pub fn set_warmth(_level: u8) -> Result<(), String> {
+    Err("not supported".into())
+}
+
+pub fn power_mode() -> Option<crate::controls::PowerMode> {
+    None
+}
+
+pub fn set_power_mode(_mode: crate::controls::PowerMode) -> Result<(), String> {
+    Err("not supported".into())
+}
+
+pub fn round_window(_window: &tauri::WebviewWindow) {}

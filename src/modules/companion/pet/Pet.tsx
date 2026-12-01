@@ -5,7 +5,8 @@ import "./pet.css";
 /** What the pet is living through; each has its own animation and face. */
 export type PetMood =
   | "idle" | "music" | "working" | "attention" | "done" | "break" | "hungry" | "focus" | "reminder"
-  | "sleep" | "clean" | "morning" | "weekly" | "pet" | "strict" | "sad" | "cool";
+  | "sleep" | "clean" | "morning" | "weekly" | "pet" | "strict" | "sad" | "cool"
+  | "crying" | "angry" | "happy" | "bored" | "tired" | "proud";
 
 /** Little things it does on its own while nothing else happens. */
 export const TRICKS = ["look", "look", "tilt", "wiggle", "hop", "yawn", "sneeze", "dance", "chase", "trip", "peek", "wink", "blep", "shades", "bone"] as const;
@@ -29,6 +30,12 @@ const FACE: Record<PetMood, { mouth: Mouth; xp?: string }> = {
   strict: { mouth: "frown", xp: "xp-angry" },
   sad: { mouth: "frown" },
   cool: { mouth: "smile" },
+  crying: { mouth: "wavy", xp: "xp-cry" },
+  angry: { mouth: "frown", xp: "xp-angry" },
+  happy: { mouth: "grin", xp: "xp-happy" },
+  bored: { mouth: "flat", xp: "xp-half" },
+  tired: { mouth: "o", xp: "xp-half" },
+  proud: { mouth: "grin", xp: "xp-star" },
 };
 const TRICK_FACE: Partial<Record<Trick, string>> = { trip: "xp-dizzy", dance: "xp-happy", chase: "xp-happy", sneeze: "xp-sleep" };
 const TRICK_MS = 2100;
@@ -130,6 +137,43 @@ export function Pet({ kind, theme, mood, alive = true, still = false, frame = "f
     };
   }, [tricky, tempo]);
 
+  // In the pill, idle life comes in bursts, like a game character's idle:
+  // a few seconds of breathing and wagging, then a rest. At rest, each loop
+  // finishes its cycle (every cycle ends on the neutral pose) and stops, so
+  // the pet settles smoothly and the page stops repainting: about a third
+  // of the work of looping forever, and it reads as more alive, not less.
+  useEffect(() => {
+    if (!live || frame !== "tight" || mood === "sleep") return;
+    const AWAKE_MS = 4200;
+    const REST_MS = 7000;
+    let timer: ReturnType<typeof setTimeout>;
+    const loops = () =>
+      (svg.current?.getAnimations({ subtree: true }) ?? []).filter((a): a is CSSAnimation => a instanceof CSSAnimation);
+    const rest = () => {
+      for (const a of loops()) {
+        const timing = a.effect?.getComputedTiming();
+        if (timing?.iterations === Infinity && timing.currentIteration != null) {
+          a.effect?.updateTiming({ iterations: timing.currentIteration + 1 });
+        }
+      }
+      timer = setTimeout(wake, REST_MS + Math.random() * 3000);
+    };
+    const wake = () => {
+      for (const a of loops()) {
+        if (a.effect?.getTiming().iterations !== Infinity) {
+          a.effect?.updateTiming({ iterations: Infinity });
+          a.play();
+        }
+      }
+      timer = setTimeout(rest, AWAKE_MS + Math.random() * 2000);
+    };
+    timer = setTimeout(rest, AWAKE_MS);
+    return () => {
+      clearTimeout(timer);
+      for (const a of loops()) a.effect?.updateTiming({ iterations: Infinity });
+    };
+  }, [live, frame, mood]);
+
   // Its eyes follow the pointer while it is over the island.
   useEffect(() => {
     if (!live) return;
@@ -143,10 +187,12 @@ export function Pet({ kind, theme, mood, alive = true, still = false, frame = "f
       const d = Math.hypot(dx, dy) || 1;
       const k = Math.min(1, d / 240);
       eyes.style.transform = `translate(${((dx / d) * 5 * k).toFixed(2)}px, ${((dy / d) * 4 * k).toFixed(2)}px)`;
+      // In the card, the whole pet turns a little toward you, like a figure in 3D.
+      if (frame === "full") el.style.transform = `perspective(420px) rotateY(${((dx / d) * 14 * k).toFixed(1)}deg) rotateX(${((-dy / d) * 8 * k).toFixed(1)}deg)`;
     };
     window.addEventListener("pointermove", move);
     return () => window.removeEventListener("pointermove", move);
-  }, [live]);
+  }, [live, frame]);
 
   const xp = (trick && TRICK_FACE[trick]) || FACE[mood].xp || "";
   const classes = ["pet", `m-${mood}`, xp, trick ? `t-${trick}` : "", blink ? "blink" : "", still ? "still" : "", className].filter(Boolean).join(" ");

@@ -36,7 +36,11 @@ export interface Reminder {
   text: string;
   /** ms since 1970. */
   at: number;
+  /** Comes back after it fires. */
+  repeat: Repeat;
 }
+
+export type Repeat = "none" | "daily" | "weekdays" | "weekly";
 
 /** Mirrors `FocusDone` in `src-tauri/src/companion/mod.rs`. */
 export interface CompanionFocusDone {
@@ -94,7 +98,7 @@ export interface CompanionDistraction {
 
 /** Mirrors `HealthAlert` in `src-tauri/src/companion/health.rs`. */
 export interface CompanionHealth {
-  kind: "cpu" | "memory" | "disk";
+  kind: "cpu" | "memory" | "disk" | "gpu";
   /** Percent; gigabytes left for the disk. */
   value: number;
 }
@@ -109,6 +113,19 @@ export const onMoment = (callback: (moment: CompanionMoment) => void): Promise<U
   listen<CompanionMoment>("companion://moment", (e) => callback(e.payload));
 export const onDistraction = (callback: (d: CompanionDistraction) => void): Promise<UnlistenFn> =>
   listen<CompanionDistraction>("companion://distraction", (e) => callback(e.payload));
+/** How the pet feels. Mirrors `Feeling` in `src-tauri/src/companion/feeling.rs`. */
+export type Feeling = "crying" | "angry" | "sad" | "tired" | "proud" | "happy" | "bored" | "calm";
+export const getFeeling = () => invoke<Feeling | null>("companion_feeling");
+export const onFeeling = (callback: (f: Feeling) => void): Promise<UnlistenFn> =>
+  listen<Feeling>("companion://feeling", (e) => callback(e.payload));
+
+/** Mirrors `Drift` in `src-tauri/src/companion/mod.rs`. */
+export interface CompanionDrift {
+  workMin: number;
+  activeMin: number;
+}
+export const onDrift = (callback: (d: CompanionDrift) => void): Promise<UnlistenFn> =>
+  listen<CompanionDrift>("companion://drift", (e) => callback(e.payload));
 export const onHealth = (callback: (h: CompanionHealth) => void): Promise<UnlistenFn> =>
   listen<CompanionHealth>("companion://health", (e) => callback(e.payload));
 
@@ -118,7 +135,7 @@ export const focusCompanion = (minutes: number) => invoke<CompanionStatus>("comp
 export const setAwake = (minutes: number | null) => invoke<AwakeState>("companion_awake", { minutes });
 export const getAwake = () => invoke<AwakeState>("companion_awake_state");
 export const getReminders = () => invoke<Reminder[]>("companion_reminders");
-export const addReminder = (text: string, at: number) => invoke<Reminder[]>("companion_remind", { text, at });
+export const addReminder = (text: string, at: number, repeat: Repeat = "none") => invoke<Reminder[]>("companion_remind", { text, at, repeat });
 export const removeReminder = (id: number) => invoke<Reminder[]>("companion_reminder_remove", { id });
 
 export const onAwake = (callback: (state: AwakeState) => void): Promise<UnlistenFn> =>

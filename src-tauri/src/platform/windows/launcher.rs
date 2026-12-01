@@ -36,9 +36,12 @@ use crate::settings::{Hotkey, Shortcut};
 /// The shortcuts' ids on their thread.
 const LAUNCHER_KEY: i32 = 1;
 const ISLAND_KEY: i32 = 2;
+const MIC_KEY: i32 = 3;
 
 /// What the island's shortcut does.
 static ISLAND_HANDLER: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+/// What the microphone shortcut (Ctrl+Alt+M) does.
+static MIC_HANDLER: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
 /// The keys of a recorded shortcut; None when there is none.
 fn hotkey_keys(hotkey: &Hotkey) -> Option<(HOT_KEY_MODIFIERS, u32)> {
@@ -112,6 +115,11 @@ pub fn start_launcher_hotkey(handler: impl Fn() + Send + 'static) {
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                     match msg.message {
                         WM_HOTKEY if msg.wParam.0 == ISLAND_KEY as usize => fire_island(),
+                        WM_HOTKEY if msg.wParam.0 == MIC_KEY as usize => {
+                            if let Some(mic) = MIC_HANDLER.get() {
+                                mic();
+                            }
+                        }
                         WM_HOTKEY => handler(),
                         WM_APP => {
                             for (change, answer) in rx.try_iter() {
@@ -148,6 +156,18 @@ pub fn set_launcher_hotkey(shortcut: Option<Shortcut>) -> bool {
 /// What the island's shortcut does (once, at start).
 pub fn on_island_hotkey(handler: impl Fn() + Send + Sync + 'static) {
     let _ = ISLAND_HANDLER.set(Box::new(handler));
+}
+
+/// What Ctrl+Alt+M does (once, at start).
+pub fn on_mic_hotkey(handler: impl Fn() + Send + Sync + 'static) {
+    let _ = MIC_HANDLER.set(Box::new(handler));
+}
+
+/// Holds Ctrl+Alt+M for the microphone, or lets it go. False when another
+/// app already holds it.
+pub fn set_mic_hotkey(on: bool) -> bool {
+    let keys = on.then(|| (HOT_KEY_MODIFIERS(MOD_CONTROL.0 | MOD_ALT.0), u32::from(b'M')));
+    request(Change::Keys(MIC_KEY, keys))
 }
 
 /// Holds the island's shortcut (none when there is none). False when

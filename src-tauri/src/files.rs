@@ -23,7 +23,7 @@ use crate::{launcher, platform, protocol};
 const MAX_ENTRIES: usize = 800_000;
 /// Rebuilt when the launcher opens on an index older than this.
 const STALE_AFTER: Duration = Duration::from_secs(10 * 60);
-/// The first walk waits a little: Quiera's own start comes first.
+/// The first walk waits a little: Ultimate Notch's own start comes first.
 const FIRST_WALK_DELAY: Duration = Duration::from_secs(5);
 
 /// Folders never walked, by name (any depth).

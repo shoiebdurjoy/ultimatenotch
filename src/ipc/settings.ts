@@ -27,6 +27,10 @@ export interface PetSettings {
   /** In the pill beside the clock. */
   pill: "always" | "news" | "never";
   persona: "auto" | "friend" | "coach" | "jester";
+  /** How often it moves on its own. */
+  tempo: "calm" | "normal" | "lively";
+  /** Speech bubbles in the card. */
+  speech: boolean;
 }
 
 /** Mirrors `Settings` in `src-tauri/src/settings.rs`. */
@@ -42,6 +46,10 @@ export interface Settings {
     passThrough: boolean;
     islandShortcut: Hotkey;
     motion: "system" | "reduced" | "full";
+    /** The island's colour. */
+    theme: Theme;
+    /** Over a fullscreen game: a slim strip with the PC's load instead of hiding. */
+    gameStrip: boolean;
     /** Looks for a new version now and then. */
     checkUpdates: boolean;
     language: Language;
@@ -58,11 +66,13 @@ export interface Settings {
   media: { lyrics: boolean; netease: boolean; lyricsOffsetMs: number };
   notifications: { enabled: boolean; peek: boolean };
   clipboard: { enabled: boolean };
-  peeks: { power: boolean; audioDevice: boolean; bluetooth: boolean; capsLock: boolean; volume: boolean };
+  peeks: { power: boolean; audioDevice: boolean; bluetooth: boolean; capsLock: boolean; volume: boolean; mic: boolean };
   shelf: { keep: boolean };
   /** The desktop companion: an orb in the resting pill whose mood follows what happens. */
-  companion: { enabled: boolean; nudges: boolean; nudgeMinutes: number; network: boolean; agentReminders: boolean; usageAlerts: boolean; greetings: boolean; summaries: boolean; bedtime: number | null; health: boolean; appCheck: boolean; appCheckMinutes: number; distractions: string[]; nightLight: boolean; pet: PetSettings; weeklySteps: boolean };
+  companion: { enabled: boolean; nudges: boolean; nudgeMinutes: number; network: boolean; agentReminders: boolean; usageAlerts: boolean; greetings: boolean; summaries: boolean; bedtime: number | null; health: boolean; appCheck: boolean; appCheckMinutes: number; distractions: string[]; nightLight: boolean; pet: PetSettings; weeklySteps: boolean; cpuHigh: number; memoryHigh: number; gpuHigh: number };
 }
+
+export type Theme = "black" | "graphite" | "midnight" | "glass";
 
 /** Mirrors `MonitorInfo` in `src-tauri/src/island/mod.rs`. */
 export interface Monitor {
@@ -75,7 +85,7 @@ export interface Monitor {
 /** The defaults, as the backend has them, until it answers. */
 export const DEFAULT_SETTINGS: Settings = {
   version: 1,
-  general: { startWithWindows: false, screen: null, hideInFullscreen: true, openOnHover: true, passThrough: true, islandShortcut: { ctrl: true, alt: true, shift: false, win: false, key: 0x49, label: "Ctrl+Alt+I", double: false }, motion: "system", checkUpdates: true, language: "system", islandSize: "default" },
+  general: { startWithWindows: false, screen: null, hideInFullscreen: true, openOnHover: true, passThrough: true, islandShortcut: { ctrl: true, alt: true, shift: false, win: false, key: 0x49, label: "Ctrl+Alt+I", double: false }, motion: "system", checkUpdates: true, language: "system", islandSize: "default", theme: "black", gameStrip: false },
   tabs: { order: [], hidden: [] },
   calendar: { links: [], remindMinutes: 10 },
   agents: { approve: true, claudeAsked: false, usage: true, sound: true },
@@ -83,9 +93,9 @@ export const DEFAULT_SETTINGS: Settings = {
   media: { lyrics: true, netease: false, lyricsOffsetMs: 0 },
   notifications: { enabled: true, peek: true },
   clipboard: { enabled: true },
-  peeks: { power: true, audioDevice: true, bluetooth: true, capsLock: true, volume: true },
+  peeks: { power: true, audioDevice: true, bluetooth: true, capsLock: true, volume: true, mic: true },
   shelf: { keep: false },
-  companion: { enabled: false, nudges: true, nudgeMinutes: 60, network: true, agentReminders: true, usageAlerts: true, greetings: true, summaries: true, bedtime: null, health: true, appCheck: true, appCheckMinutes: 45, distractions: ["youtube", "instagram", "facebook", "tiktok", "netflix", "reddit"], nightLight: true, pet: { kind: "pup", theme: "cream", name: "Biscuit", pill: "always", persona: "auto" }, weeklySteps: true },
+  companion: { enabled: false, nudges: true, nudgeMinutes: 60, network: true, agentReminders: true, usageAlerts: true, greetings: true, summaries: true, bedtime: null, health: true, appCheck: true, appCheckMinutes: 45, distractions: ["youtube", "instagram", "facebook", "tiktok", "netflix", "reddit"], nightLight: true, pet: { kind: "pup", theme: "cream", name: "Biscuit", pill: "always", persona: "auto", tempo: "normal", speech: true }, weeklySteps: true, cpuHigh: 90, memoryHigh: 90, gpuHigh: 90 },
 };
 
 /**

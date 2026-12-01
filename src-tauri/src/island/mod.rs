@@ -4,6 +4,7 @@
 
 pub mod geometry;
 pub mod passthrough;
+pub use passthrough::set_ghost;
 
 use geometry::{LogicalRect, PhysRect, island_window_rect, region_to_physical};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};

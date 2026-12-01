@@ -15,9 +15,12 @@ pub mod activity;
 pub mod awake;
 pub mod claude_usage;
 pub mod cleaner;
+pub mod feeling;
 mod health;
 pub mod history;
 mod moments;
+pub mod pcwatch;
+pub use pcwatch::gpu_reader;
 pub mod reminders;
 pub mod unsaved;
 
@@ -39,6 +42,40 @@ pub const NETWORK_EVENT: &str = "companion://network";
 pub const MOMENT_EVENT: &str = "companion://moment";
 pub const DISTRACTION_EVENT: &str = "companion://distraction";
 pub const HEALTH_EVENT: &str = "companion://health";
+pub const DRIFT_EVENT: &str = "companion://drift";
+pub const FEELING_EVENT: &str = "companion://feeling";
+
+/// The pet's feeling now, for a window opened later.
+static FEELING: std::sync::Mutex<Option<feeling::Feeling>> = std::sync::Mutex::new(None);
+
+#[tauri::command]
+pub fn companion_feeling() -> Option<feeling::Feeling> {
+    FEELING.lock().ok().and_then(|f| *f)
+}
+
+/// A focus session is found on its own: this long in work apps, no distraction, no real break.
+const DEEP_MS: u64 = 25 * 60_000;
+/// A quick switch (a chat reply, a song) this short does not end it.
+const DEEP_GAP_MS: u64 = 2 * 60_000;
+/// When the pet looks back at the day: 11:00, 14:00, 17:00.
+const DRIFT_HOURS: [u32; 3] = [11, 14, 17];
+/// It speaks up when less than this share of your active time went to work.
+const DRIFT_SHARE: f64 = 0.4;
+const DRIFT_MIN_ACTIVE_MS: u64 = 90 * 60_000;
+
+/// The day looked back on: the pet says you drifted. Mirrors `CompanionDrift` in `src/ipc/companion.ts`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Drift {
+    work_min: u64,
+    active_min: u64,
+}
+
+/// Whether an app counts as work for focus detection.
+fn is_work(category: activity::Category) -> bool {
+    use activity::Category::*;
+    matches!(category, Code | Ai | Video | Design | Browser | Meeting)
+}
 
 /// The history is written this often (and when the companion turns off).
 const SAVE_EVERY_MS: u64 = 5 * 60_000;
@@ -85,6 +122,18 @@ struct Care {
     saved_at: u64,
     /// Claude's usage from its transcripts, rescanned now and then.
     claude: claude_usage::Scanner,
+    /// Automatic focus detection.
+    deep_since: Option<u64>,
+    last_work: u64,
+    deep_counted: bool,
+    /// Today's active and work time, for the pet's look back at the day.
+    tally_date: String,
+    active_today: u64,
+    work_today: u64,
+    drift_said: u8,
+    feeling: Option<feeling::Feeling>,
+    last_break_end: Option<u64>,
+    was_away: bool,
 }
 
 impl Care {
@@ -138,15 +187,18 @@ impl Care {
         }
 
         let status = tracker().status(now);
+        // Never write a smaller total over the saved one (a restart, a clock change).
+        let (saved_focus, saved_breaks, saved_sessions) =
+            history::totals(&date).unwrap_or_default();
         history::record(&history::Sample {
             date: &date,
             minute,
             active_ms,
             app: front.as_ref().map(|f| f.exe.as_str()),
             distracting: distraction.is_some(),
-            focus_ms: status.focus_today_ms,
-            breaks: status.breaks_today,
-            focus_sessions: status.focus_sessions,
+            focus_ms: status.focus_today_ms.max(saved_focus),
+            breaks: status.breaks_today.max(saved_breaks),
+            focus_sessions: status.focus_sessions.max(saved_sessions),
         });
         if now.saturating_sub(self.saved_at) >= SAVE_EVERY_MS {
             history::save(app);
@@ -185,10 +237,82 @@ impl Care {
             }
         }
 
+        // Focus, found on its own: no button to press.
+        let working = active
+            && distraction.is_none()
+            && front
+                .as_ref()
+                .is_some_and(|f| !is_own_exe(&f.exe) && is_work(activity::classify(&f.exe).1));
+        if self.tally_date != date {
+            self.tally_date = date.clone();
+            self.active_today = 0;
+            self.work_today = 0;
+            self.drift_said = 0;
+        }
+        self.active_today += active_ms;
+        if working {
+            self.work_today += active_ms;
+            self.last_work = now;
+            let since = *self.deep_since.get_or_insert(now);
+            if !self.deep_counted && now.saturating_sub(since) >= DEEP_MS {
+                self.deep_counted = true;
+                tracker().focus_sessions += 1;
+            }
+        } else if now.saturating_sub(self.last_work) > DEEP_GAP_MS {
+            self.deep_since = None;
+            self.deep_counted = false;
+        }
+        // How the pet feels about it all, said when it changes.
+        if idle >= 5 * 60_000 {
+            self.was_away = true;
+        } else if self.was_away && active {
+            self.was_away = false;
+            self.last_break_end = Some(now);
+        }
+        let streak_ms = tracker().status(now).streak_ms;
+        let felt = feeling::feel(feeling::Signals {
+            distracted_ms: match (&distraction, self.distraction_since) {
+                (Some(_), Some(since)) => now.saturating_sub(since),
+                _ => 0,
+            },
+            streak_ms,
+            deep_ms: self.deep_since.map_or(0, |s| now.saturating_sub(s)),
+            since_break_ms: self.last_break_end.map(|t| now.saturating_sub(t)),
+            idle_ms: idle,
+            active_today_ms: self.active_today,
+            work_today_ms: self.work_today,
+            hour: local.hour(),
+        });
+        if self.feeling != Some(felt) {
+            self.feeling = Some(felt);
+            if let Ok(mut f) = FEELING.lock() {
+                *f = Some(felt);
+            }
+            let _ = app.emit(FEELING_EVENT, felt);
+        }
+
+        // At 11, 14 and 17: little real work so far, the pet says so (once each).
+        if let Some(slot) = DRIFT_HOURS.iter().position(|&h| local.hour() == h)
+            && self.drift_said & (1 << slot) == 0
+        {
+            self.drift_said |= 1 << slot;
+            if self.active_today >= DRIFT_MIN_ACTIVE_MS
+                && (self.work_today as f64) < self.active_today as f64 * DRIFT_SHARE
+            {
+                let _ = app.emit(
+                    DRIFT_EVENT,
+                    Drift {
+                        work_min: self.work_today / 60_000,
+                        active_min: self.active_today / 60_000,
+                    },
+                );
+            }
+        }
+
         if c.health {
             let alerts = [
-                platform::cpu_times().and_then(|t| self.health.cpu(now, t)),
-                platform::memory_load().and_then(|m| self.health.memory(now, m)),
+                platform::cpu_times().and_then(|t| self.health.cpu(now, t, c.cpu_high)),
+                platform::memory_load().and_then(|m| self.health.memory(now, m, c.memory_high)),
                 if self.health.disk_due(now) {
                     platform::system_disk_free().and_then(|f| self.health.disk(now, f))
                 } else {
@@ -470,8 +594,17 @@ fn next_wait(now: u64) -> Duration {
 pub fn start(app: &AppHandle) {
     reminders::load(app);
     history::load(app);
+    // A restart keeps today's focus, breaks and sessions.
+    if let Some((focus, breaks, sessions)) = history::totals(&today()) {
+        let mut t = tracker();
+        t.day = Some(Local::now().ordinal());
+        t.focus_today = focus;
+        t.breaks_today = breaks;
+        t.focus_sessions = sessions;
+    }
     claude_usage::load(app);
     watch_network(app);
+    pcwatch::start(app);
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("companion".into())

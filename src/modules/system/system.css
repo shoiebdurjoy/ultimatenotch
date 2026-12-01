@@ -261,3 +261,21 @@
 .peek-caption--low {
   color: #ff453a;
 }
+
+/* ---- Microphone ---- */
+
+.peek-mic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+  background: rgba(50, 215, 75, 0.2);
+  color: #5ee07f;
+}
+
+.peek-mic--off {
+  background: rgba(255, 69, 58, 0.24);
+  color: #ff6961;
+}

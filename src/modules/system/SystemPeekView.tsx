@@ -21,6 +21,8 @@ export function systemPeekSize(peek: SystemPeek | null): Size {
       return [330, 50, 25];
     case "volume":
       return [290, 38, 19];
+    case "mic":
+      return [250, 40, 20];
     case "copied":
       return [300, 40, 20];
     case "notification":
@@ -219,6 +221,29 @@ function Volume({ level, muted }: { level: number; muted: boolean }) {
   );
 }
 
+/** Ctrl+Alt+M: the mic's new state, red while it is off. */
+function Mic({ muted }: { muted: boolean }) {
+  const t = useT().peeks;
+  return (
+    <div className="peek-row">
+      <motion.span
+        className={`peek-mic ${muted ? "peek-mic--off" : ""}`}
+        initial={{ scale: 0.5, rotate: muted ? -12 : 12 }}
+        animate={{ scale: 1, rotate: 0 }}
+        transition={{ type: "spring", stiffness: 560, damping: 17 }}
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+          {muted && <motion.path d="M4 4l16 16" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.22, delay: 0.06 }} />}
+        </svg>
+      </motion.span>
+      <span className="peek-title">{muted ? t.micOff : t.micOn}</span>
+    </div>
+  );
+}
+
 /** Something was copied: a check, then what. */
 function Copied({ content, preview, thumbnail }: { content: string; preview: string; thumbnail: string | null }) {
   const t = useT().peeks;
@@ -277,6 +302,8 @@ export function SystemPeekView() {
       return <Update version={peek.version} />;
     case "volume":
       return <Volume level={peek.level} muted={peek.muted} />;
+    case "mic":
+      return <Mic muted={peek.muted} />;
     case "copied":
       return <Copied content={peek.content} preview={peek.preview} thumbnail={peek.thumbnail} />;
     case "notification":

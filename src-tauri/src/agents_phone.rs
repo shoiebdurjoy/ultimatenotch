@@ -153,7 +153,7 @@ pub fn route(
 fn page(french: bool) -> String {
     let t = |fr: &'static str, en: &'static str| if french { fr } else { en };
     format!(
-        r#"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Quiera</title><style>{style}</style></head><body><main><h1>{title}</h1><p class="hint">{hint}</p><div id="list"></div><p id="empty" class="empty">{empty}</p><footer>{footer}</footer></main><script>
+        r#"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Ultimate Notch</title><style>{style}</style></head><body><main><h1>{title}</h1><p class="hint">{hint}</p><div id="list"></div><p id="empty" class="empty">{empty}</p><footer>{footer}</footer></main><script>
 const T={{allow:{allow},deny:{deny},pc:{pc},gone:{gone}}};
 let known=new Set();
 function el(tag,cls,text){{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}}
@@ -174,15 +174,15 @@ refresh();setInterval(refresh,2000);
         ),
         empty = t("Rien en attente.", "Nothing waiting."),
         footer = t(
-            "Quiera · sur ton Wi-Fi seulement. Les commandes risquées, les questions et les plans se valident sur le PC.",
-            "Quiera · on your Wi-Fi only. Risky commands, questions and plans are answered on the PC."
+            "Ultimate Notch · sur ton Wi-Fi seulement. Les commandes risquées, les questions et les plans se valident sur le PC.",
+            "Ultimate Notch · on your Wi-Fi only. Risky commands, questions and plans are answered on the PC."
         ),
         allow = json!(t("Autoriser", "Allow")),
         deny = json!(t("Refuser", "Deny")),
         pc = json!(t("À valider sur le PC", "Answer on the PC")),
         gone = json!(t(
-            "Ce lien ne marche plus : refais le QR code dans Quiera.",
-            "This link no longer works: make a new QR code in Quiera."
+            "Ce lien ne marche plus : refais le QR code dans Ultimate Notch.",
+            "This link no longer works: make a new QR code in Ultimate Notch."
         )),
     )
 }

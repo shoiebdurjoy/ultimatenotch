@@ -4,7 +4,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 /** Mirrors `ClipItem` in `src-tauri/src/clipboard.rs`. */
 export interface ClipItem {
   id: number;
-  kind: "text" | "link" | "image";
+  kind: "text" | "link" | "image" | "files";
   /** Text on one line, the link, or the image's size. */
   preview: string;
   /** The site, for links. */

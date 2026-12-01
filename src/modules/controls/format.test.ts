@@ -4,13 +4,13 @@ import { keepOrder } from "./store";
 
 describe("controlsContentSize", () => {
   it("grows with the apps, up to three rows", () => {
-    expect(controlsContentSize(0)).toEqual([460, 158]);
-    expect(controlsContentSize(1)[1]).toBe(158 + 30 + 34);
-    expect(controlsContentSize(8)).toEqual(controlsContentSize(3));
+    expect(controlsContentSize(0)).toEqual([460, 206]);
+    expect(controlsContentSize(1)[1]).toBe(206 + 30 + 34);
+    expect(controlsContentSize(8)).toEqual(controlsContentSize(2));
   });
 
   it("makes room for the outputs list when it unfolds", () => {
-    expect(controlsContentSize(0, true)).toEqual(controlsContentSize(3));
+    expect(controlsContentSize(0, true)).toEqual(controlsContentSize(2));
   });
 
   it("fits under the tab bar in the window", () => {

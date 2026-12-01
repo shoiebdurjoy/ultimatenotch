@@ -214,7 +214,7 @@ export function lyricsQuery(title: string, artist: string, appId = ""): { track:
   return { track, artist: who };
 }
 
-const HEADERS = { "Lrclib-Client": "Quiera (https://github.com/quierapro/quiera-island)" };
+const HEADERS = { "Lrclib-Client": "Ultimate Notch (https://github.com/quierapro/quiera-island)" };
 
 interface LrclibTrack {
   duration: number;

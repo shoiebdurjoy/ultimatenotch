@@ -50,6 +50,9 @@ pub struct NotificationItem {
     pub arrived_at: u64,
     /// The app's icon URL.
     pub icon: Option<String>,
+    /// Gone from Windows' centre: kept here as history, opened through
+    /// its app.
+    pub gone: bool,
 }
 
 struct Entry {
@@ -105,6 +108,7 @@ impl Store {
                 .icons
                 .contains_key(&key)
                 .then(|| protocol::url(ICON_SCHEME, &key)),
+            gone: false,
         };
         self.entries.retain(|e| e.item.id != item.id);
         self.entries.insert(
@@ -116,6 +120,17 @@ impl Store {
         );
         self.entries.truncate(MAX_ITEMS);
         item
+    }
+
+    /// Windows let it go: it stays in the list, marked as history.
+    fn retire(&mut self, id: u32) -> bool {
+        match self.entries.iter_mut().find(|e| e.item.id == id) {
+            Some(e) if !e.item.gone => {
+                e.item.gone = true;
+                true
+            }
+            _ => false,
+        }
     }
 
     fn remove(&mut self, id: u32) -> bool {
@@ -157,7 +172,7 @@ fn on_event(app: &AppHandle, event: NotificationEvent) {
             );
         }
         NotificationEvent::Removed(id) => {
-            if store().remove(id) {
+            if store().retire(id) {
                 changed(app);
             }
         }

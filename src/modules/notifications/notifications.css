@@ -205,3 +205,21 @@
   text-overflow: ellipsis;
   color: var(--text-2);
 }
+
+/* History: notifications Windows has let go of, kept here quietly. */
+.notif-row--gone {
+  opacity: 0.62;
+}
+
+.notif-row--gone:hover {
+  opacity: 1;
+}
+
+.notif-earlier {
+  padding: 4px 4px 0;
+  color: rgba(255, 255, 255, 0.42);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}

@@ -1,5 +1,5 @@
 /** Rows the lower list shows before it scrolls. */
-export const VISIBLE_ROWS = 3;
+export const VISIBLE_ROWS = 2;
 /** One app (or output) row and the gap after it. */
 const ROW = 34;
 const GAP = 6;
@@ -9,7 +9,9 @@ const GAP = 6;
  * then the apps, or the outputs while their list is unfolded.
  */
 export function controlsContentSize(apps: number, outputsOpen = false): [width: number, height: number] {
-  const base = 158;
+  // Toggles, the quick chips (mic, warm screen, power), the output, and
+  // the volume (with the brightness beside it when a monitor takes it).
+  const base = 158 + 48;
   const rows = outputsOpen ? VISIBLE_ROWS : Math.min(apps, VISIBLE_ROWS);
   if (rows === 0) return [460, base];
   // Gap, caption, gap, then the rows.

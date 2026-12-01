@@ -1,5 +1,5 @@
 /**
- * Quiera's languages. Texts live in one dictionary per language: `fr` is
+ * Ultimate Notch's languages. Texts live in one dictionary per language: `fr` is
  * the source, and `en` must have every entry (its type is `fr`'s), so a
  * text missing in English fails the build.
  *

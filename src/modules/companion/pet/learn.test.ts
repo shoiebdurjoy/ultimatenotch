@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CompanionDay } from "../../../ipc/companion";
-import { autoPersona, learn } from "./learn";
+import { MIN_DAYS, autoPersona, learn } from "./learn";
+
+const days = (n: number) => Array.from({ length: n }, (_, i) => day(`2026-11-${String(i + 1).padStart(2, "0")}`));
 
 const hours = (fill: (h: number) => number) => Array.from({ length: 24 }, (_, h) => fill(h));
 
@@ -18,11 +20,12 @@ describe("learn", () => {
   it("needs a few days before saying anything", () => {
     expect(learn([day("2026-11-18")]).days).toBe(1);
     expect(learn([day("2026-11-18")]).peakStart).toBeNull();
+    expect(learn(days(MIN_DAYS - 1)).peakStart).toBeNull();
   });
 
   it("finds the best two focus hours, the weak hour and the usual start", () => {
-    const l = learn(["2026-11-14", "2026-11-15", "2026-11-17", "2026-11-18"].map((d) => day(d)));
-    expect(l.days).toBe(4);
+    const l = learn(days(MIN_DAYS));
+    expect(l.days).toBe(15);
     expect(l.peakStart).toBe(10);
     expect(l.distractHour).toBe(15);
     expect(l.usualStart).toBe(9);
@@ -35,7 +38,7 @@ describe("learn", () => {
   });
 
   it("turns strict at your weak hour, friendly at night, playful otherwise", () => {
-    const l = learn(["2026-11-14", "2026-11-15", "2026-11-17"].map((d) => day(d)));
+    const l = learn(days(MIN_DAYS));
     expect(autoPersona(l, 15, false)).toBe("coach");
     expect(autoPersona(l, 23, false)).toBe("friend");
     expect(autoPersona(l, 13, true)).toBe("coach");

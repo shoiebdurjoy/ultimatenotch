@@ -3,9 +3,9 @@
 //! or denying what it asks from the island; and going back to its window.
 //!
 //! Claude Code runs a command at each step of its work (its "hooks"). That
-//! command is Quiera itself, started with `--agent-event`: it reads what
+//! command is Ultimate Notch itself, started with `--agent-event`: it reads what
 //! Claude Code sends, keeps the few fields the island shows, passes them on
-//! through the agents' pipe and exits at once. With Quiera closed, it exits
+//! through the agents' pipe and exits at once. With Ultimate Notch closed, it exits
 //! just as fast and the agent never notices.
 //!
 //! A permission or a question asked is held for the island, which asks
@@ -26,9 +26,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 
-/// The argument that starts Quiera as a hook, not as the app.
+/// The argument that starts Ultimate Notch as a hook, not as the app.
 pub const EVENT_ARG: &str = "--agent-event";
-/// The argument that starts Quiera as Claude Code's status line: it reads
+/// The argument that starts Ultimate Notch as Claude Code's status line: it reads
 /// the usage of the subscription's limits, and shows nothing.
 pub const STATUS_ARG: &str = "--agent-status";
 const USAGE_EVENT: &str = "agents://usage";
@@ -37,7 +37,7 @@ const READ_CODEX_EVERY: Duration = Duration::from_secs(60);
 /// Lines of a change shown on the island, at most.
 const MAX_DIFF_LINES: usize = 40;
 const SESSIONS_EVENT: &str = "agents://sessions";
-/// Claude Code is running, and Quiera could listen to it.
+/// Claude Code is running, and Ultimate Notch could listen to it.
 const OFFER_EVENT: &str = "agents://offer";
 
 /// How often stale sessions are looked for.
@@ -55,7 +55,7 @@ const MAX_ACTIONS: usize = 6;
 const HOLD_AT_MOST: Duration = Duration::from_secs(30 * 60);
 /// How often a held permission checks whether its user came back to the agent.
 const HOLD_CHECK: Duration = Duration::from_millis(250);
-/// How often Quiera looks for Claude Code being started, while it could offer to listen.
+/// How often Ultimate Notch looks for Claude Code being started, while it could offer to listen.
 const LOOK_FOR_CLAUDE: Duration = Duration::from_secs(10);
 
 /* ------------------------------------------------------------- Hook side */
@@ -505,9 +505,9 @@ pub fn claude_output(reply: &str, event: &Value, source: &str) -> Option<String>
         }
         "deny" => {
             let message = if asked {
-                "The user chose not to answer from the Quiera island."
+                "The user chose not to answer from the Ultimate Notch island."
             } else {
-                "The user denied this from the Quiera island."
+                "The user denied this from the Ultimate Notch island."
             };
             json!({ "behavior": "deny", "message": message })
         }
@@ -1021,7 +1021,7 @@ fn save_usage(app: &AppHandle) {
     }
 }
 
-/// The last readings, as they were before Quiera closed, without the
+/// The last readings, as they were before Ultimate Notch closed, without the
 /// limits that have reset since.
 fn load_usage(app: &AppHandle) {
     let Some(text) = usage_file(app).and_then(|p| std::fs::read_to_string(p).ok()) else {
@@ -1495,7 +1495,7 @@ pub fn start(app: &AppHandle) {
             std::thread::sleep(READ_CODEX_EVERY);
         }
     });
-    // Quiera moved (a new install folder), or listens to more than it did:
+    // Ultimate Notch moved (a new install folder), or listens to more than it did:
     // the hooks follow. Not from a development build, which would point
     // them at itself.
     if cfg!(debug_assertions) {
@@ -1560,7 +1560,7 @@ pub fn agents_sessions() -> Vec<Session> {
 
 /* ------------------------------------------------------------- Claude Code's settings */
 
-/// The hook events Quiera listens to, and whether each is about a tool.
+/// The hook events Ultimate Notch listens to, and whether each is about a tool.
 const CLAUDE_EVENTS: [(&str, bool); 10] = [
     ("SessionStart", false),
     ("UserPromptSubmit", false),
@@ -1578,11 +1578,11 @@ const CLAUDE_EVENTS: [(&str, bool); 10] = [
 pub enum Hooked {
     No,
     Yes,
-    /// Hooked, but to a Quiera that is no longer there.
+    /// Hooked, but to a Ultimate Notch that is no longer there.
     Elsewhere,
 }
 
-/// Quiera's hook: run with `--agent-event` (in its arguments for Claude
+/// Ultimate Notch's hook: run with `--agent-event` (in its arguments for Claude
 /// Code, in its command line for Codex).
 fn is_ours(hook: &Value) -> bool {
     hook.get("args")
@@ -1608,7 +1608,7 @@ fn hook_exe(hook: &Value) -> Option<String> {
     Some(command[start..end].to_owned())
 }
 
-/// Whether Claude Code's settings run Quiera, and this copy of it.
+/// Whether Claude Code's settings run Ultimate Notch, and this copy of it.
 pub fn hooked(config: &Value, exe: &str) -> Hooked {
     let ours: Vec<&Value> = config
         .get("hooks")
@@ -1630,19 +1630,19 @@ pub fn hooked(config: &Value, exe: &str) -> Hooked {
     }
 }
 
-/// Hooked differently than this Quiera would hook (another folder, fewer events).
+/// Hooked differently than this Ultimate Notch would hook (another folder, fewer events).
 pub fn outdated(config: &Value, exe: &str) -> bool {
     let mut current = config.clone();
     hook(&mut current, exe);
     let mut ours_now = config.clone();
     let mut ours_expected = current;
-    // Compare Quiera's part only: the user's hooks are the same in both.
+    // Compare Ultimate Notch's part only: the user's hooks are the same in both.
     keep_ours(&mut ours_now);
     keep_ours(&mut ours_expected);
     ours_now != ours_expected
 }
 
-/// The status line Quiera sets: a command any shell runs as it is (Claude
+/// The status line Ultimate Notch sets: a command any shell runs as it is (Claude
 /// Code runs it through Git Bash or PowerShell), so a path with forward
 /// slashes and no space (its short form). None when there is no such path.
 fn status_command(exe: &str) -> Option<String> {
@@ -1652,7 +1652,7 @@ fn status_command(exe: &str) -> Option<String> {
     (!path.contains(' ')).then(|| format!("{path} {STATUS_ARG} claude"))
 }
 
-/// Whether a status line is Quiera's.
+/// Whether a status line is Ultimate Notch's.
 fn is_our_status(config: &Value) -> bool {
     config
         .get("statusLine")
@@ -1681,7 +1681,7 @@ fn keep_ours(config: &mut Value) {
         json!({ "hooks": config.get("hooks").cloned().unwrap_or(json!({})), "statusLine": status });
 }
 
-/// Removes Quiera's hooks, and only those, leaving the rest as it was.
+/// Removes Ultimate Notch's hooks, and only those, leaving the rest as it was.
 pub fn unhook(config: &mut Value) {
     if is_our_status(config)
         && let Some(object) = config.as_object_mut()
@@ -1714,7 +1714,7 @@ pub fn unhook(config: &mut Value) {
     }
 }
 
-/// Adds Quiera's hooks (once: old ones are replaced).
+/// Adds Ultimate Notch's hooks (once: old ones are replaced).
 pub fn hook(config: &mut Value, exe: &str) {
     unhook(config);
     if !config.is_object() {
@@ -1791,7 +1791,7 @@ fn read_config(path: &Path) -> Result<Option<Value>, String> {
     }
 }
 
-/// Hooks Quiera into Claude Code, or out.
+/// Hooks Ultimate Notch into Claude Code, or out.
 fn set_claude(path: &Path, exe: &str, on: bool) -> Result<(), String> {
     write_config(path, |config| {
         if on {
@@ -1848,7 +1848,7 @@ fn claude_status(app: &AppHandle) -> &'static str {
 
 /* ------------------------------------------------------------- Codex's hooks */
 
-/// The Codex events Quiera listens to. Codex runs hooks through PowerShell
+/// The Codex events Ultimate Notch listens to. Codex runs hooks through PowerShell
 /// on Windows, and caps the end of a session at 3 seconds.
 const CODEX_EVENTS: [&str; 7] = [
     "SessionStart",
@@ -1860,7 +1860,7 @@ const CODEX_EVENTS: [&str; 7] = [
     "SessionEnd",
 ];
 
-/// The PowerShell line Codex runs: it hands the event to Quiera on stdin
+/// The PowerShell line Codex runs: it hands the event to Ultimate Notch on stdin
 /// (PowerShell does not pass its own on), in UTF-8.
 fn codex_command(exe: &str) -> String {
     format!(
@@ -1869,7 +1869,7 @@ fn codex_command(exe: &str) -> String {
     )
 }
 
-/// Adds Quiera's hooks to Codex's `hooks.json` (once: old ones are replaced).
+/// Adds Ultimate Notch's hooks to Codex's `hooks.json` (once: old ones are replaced).
 pub fn codex_hook(config: &mut Value, exe: &str) {
     unhook(config);
     if !config.is_object() {
@@ -1936,7 +1936,7 @@ pub fn agents_status(app: AppHandle) -> Status {
     }
 }
 
-/// Hooks Quiera into an agent ("claude", the default, or "codex"), or out.
+/// Hooks Ultimate Notch into an agent ("claude", the default, or "codex"), or out.
 #[tauri::command]
 pub fn agents_connect(app: AppHandle, on: bool, agent: Option<String>) -> Result<Status, String> {
     let exe = current_exe().ok_or("missing")?;
@@ -2412,9 +2412,9 @@ mod tests {
             "permissions": { "allow": ["Bash(git status)"] }
         });
         let mut config = original.clone();
-        hook(&mut config, r"C:\Quiera\Quiera.exe");
-        assert_eq!(hooked(&config, r"C:\Quiera\Quiera.exe"), Hooked::Yes);
-        assert_eq!(hooked(&config, r"D:\Other\Quiera.exe"), Hooked::Elsewhere);
+        hook(&mut config, r"C:\Ultimate Notch\Ultimate Notch.exe");
+        assert_eq!(hooked(&config, r"C:\Ultimate Notch\Ultimate Notch.exe"), Hooked::Yes);
+        assert_eq!(hooked(&config, r"D:\Other\Ultimate Notch.exe"), Hooked::Elsewhere);
         assert_eq!(config["hooks"]["Stop"].as_array().unwrap().len(), 2);
         assert_eq!(config["hooks"]["PreToolUse"][0]["matcher"], "*");
         assert_eq!(
@@ -2425,14 +2425,14 @@ mod tests {
         assert_eq!((asks.get("async"), &asks["timeout"]), (None, &json!(3600)));
         // Twice is the same as once.
         let once = config.clone();
-        hook(&mut config, r"C:\Quiera\Quiera.exe");
+        hook(&mut config, r"C:\Ultimate Notch\Ultimate Notch.exe");
         assert_eq!(config, once);
-        assert!(!outdated(&config, r"C:\Quiera\Quiera.exe"));
-        assert!(outdated(&config, r"D:\Moved\Quiera.exe"));
+        assert!(!outdated(&config, r"C:\Ultimate Notch\Ultimate Notch.exe"));
+        assert!(outdated(&config, r"D:\Moved\Ultimate Notch.exe"));
 
         unhook(&mut config);
         assert_eq!(config, original);
-        assert_eq!(hooked(&config, r"C:\Quiera\Quiera.exe"), Hooked::No);
+        assert_eq!(hooked(&config, r"C:\Ultimate Notch\Ultimate Notch.exe"), Hooked::No);
         // The keys keep their order.
         let keys: Vec<&String> = config.as_object().unwrap().keys().collect();
         assert_eq!(keys, ["model", "hooks", "permissions"]);

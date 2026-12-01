@@ -5,11 +5,28 @@
  */
 import { parseDuration } from "../timer/duration";
 import { normalize } from "../launcher/search";
+import type { Repeat } from "../../ipc/companion";
 
 export interface ReminderRequest {
   text: string;
   /** When it is due (ms since 1970). */
   at: number;
+  repeat: Repeat;
+}
+
+/** "every day", "every weekday", "every week" (and in French), anywhere. */
+const REPEATS: [RegExp, Repeat][] = [
+  [/\s*\b(?:every\s+weekdays?|on\s+weekdays|en\s+semaine|chaque\s+jour\s+de\s+semaine)\b/i, "weekdays"],
+  [/\s*\b(?:every\s+day|daily|each\s+day|tous\s+les\s+jours|chaque\s+jour)\b/i, "daily"],
+  [/\s*\b(?:every\s+week|weekly|each\s+week|chaque\s+semaine|toutes\s+les\s+semaines)\b/i, "weekly"],
+];
+
+/** The repeat asked for, and the text without it. */
+export function takeRepeat(text: string): [string, Repeat] {
+  for (const [re, repeat] of REPEATS) {
+    if (re.test(text)) return [text.replace(re, "").replace(/\s{2,}/g, " ").trim(), repeat];
+  }
+  return [text, "none"];
 }
 
 const LEAD = /^\s*(?:remind\s+me|rappelle[\s-]?moi)\b[\s,:]*/i;
@@ -42,12 +59,12 @@ function clean(text: string): string {
 export function reminderRequest(query: string, now = Date.now()): ReminderRequest | null {
   const lead = LEAD.exec(query);
   if (!lead) return null;
-  const rest = query.slice(lead[0].length).trim();
+  const [rest, repeat] = takeRepeat(query.slice(lead[0].length).trim());
   if (!rest) return null;
 
   const done = (text: string, at: number | null): ReminderRequest | null => {
     const what = clean(text);
-    return what && at !== null && at > now ? { text: what, at } : null;
+    return what && at !== null && at > now ? { text: what, at, repeat } : null;
   };
 
   // "in 20 min to call mom"

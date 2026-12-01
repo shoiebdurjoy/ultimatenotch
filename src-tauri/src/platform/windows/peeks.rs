@@ -3,7 +3,7 @@
 //! - power: `WM_POWERBROADCAST` on a hidden top-level window;
 //! - Caps Lock: its toggle state, read every 150 ms on that window's thread
 //!   (one cheap call; Windows sends no event for it without a keyboard hook,
-//!   which Quiera does not install);
+//!   which Ultimate Notch does not install);
 //! - default audio output and volume: Core Audio callbacks, handled on an
 //!   audio thread. A Bluetooth device's battery comes from the device
 //!   properties Windows keeps for it.
@@ -119,7 +119,7 @@ unsafe fn run_window(handler: Handler) -> windows::core::Result<()> {
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW,
             class,
-            w!("Quiera peeks"),
+            w!("Ultimate Notch peeks"),
             WS_POPUP,
             0,
             0,

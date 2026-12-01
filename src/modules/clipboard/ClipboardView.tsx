@@ -4,7 +4,7 @@ import * as clip from "../../ipc/clipboard";
 import type { ClipItem } from "../../ipc/clipboard";
 import { CloseIcon } from "../shelf/icons";
 import { ordered, timeAgo } from "./format";
-import { CheckIcon, ClipboardIcon, LinkIcon, PinIcon } from "./icons";
+import { CheckIcon, ClipboardIcon, FilesIcon, LinkIcon, PinIcon } from "./icons";
 import { useClipboard } from "./store";
 import { useT } from "../../i18n";
 import "./clipboard.css";
@@ -39,7 +39,24 @@ function Body({ item }: { item: ClipItem }) {
       </div>
     );
   }
+  if (item.kind === "files") {
+    return (
+      <div className="clip-link">
+        <span className="clip-host">
+          <FilesIcon size={13} />
+        </span>
+        <span className="clip-url">{item.preview}</span>
+      </div>
+    );
+  }
   return <p className="clip-text">{item.preview}</p>;
+}
+
+type Filter = "all" | "pinned" | "link" | "image" | "files";
+
+/** Whether an item shows under a filter. */
+export function shownUnder(item: ClipItem, filter: Filter): boolean {
+  return filter === "all" || (filter === "pinned" ? item.pinned : item.kind === filter);
 }
 
 function Card({ item, now }: { item: ClipItem; now: number }) {
@@ -123,11 +140,16 @@ function Card({ item, now }: { item: ClipItem; now: number }) {
 /** The Clipboard tab: what was copied during this session. */
 export function ClipboardView() {
   const t = useT().clipboard;
-  const items = ordered(useClipboard());
+  const all = ordered(useClipboard());
   const now = useNow();
   const row = useRef<HTMLDivElement>(null);
+  const [filter, setFilter] = useState<Filter>("all");
+  // Only the filters that would show something; "all" always.
+  const filters = (["all", "pinned", "link", "image", "files"] as const).filter((f) => f === "all" || all.some((i) => shownUnder(i, f)));
+  const active = filters.includes(filter) ? filter : "all";
+  const items = all.filter((i) => shownUnder(i, active));
 
-  if (items.length === 0) {
+  if (all.length === 0) {
     return (
       <div className="clip-empty">
         <ClipboardIcon size={22} />
@@ -136,13 +158,27 @@ export function ClipboardView() {
     );
   }
 
-  const unpinned = items.some((i) => !i.pinned);
+  const unpinned = all.some((i) => !i.pinned);
   return (
     <div className="clip">
       <div className="clip-head">
-        <span className="clip-count">
-          {t.count(items.length)}
-        </span>
+        <div className="clip-filters" role="tablist" title={t.count(all.length)}>
+          {filters.map((f) => (
+            <button
+              key={f}
+              role="tab"
+              aria-selected={f === active}
+              className={`clip-filter ${f === active ? "clip-filter--on" : ""}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setFilter(f);
+              }}
+            >
+              {f === active && <motion.span layoutId="clip-filter-bg" className="clip-filter-bg" transition={{ type: "spring", stiffness: 520, damping: 38 }} />}
+              <span className="clip-filter-label">{t.filters[f]}</span>
+            </button>
+          ))}
+        </div>
         {unpinned && (
           <button
             className="clip-clear"

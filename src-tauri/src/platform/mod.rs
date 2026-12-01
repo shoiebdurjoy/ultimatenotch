@@ -16,7 +16,7 @@ mod windows;
 
 #[cfg(target_os = "linux")]
 pub use linux::{
-    agent_window, allow_island_camera, capabilities, capture_in_use, cpu_times,
+    agent_window, allow_island_camera, capabilities, capture_in_use, capture_kinds, cpu_times,
     dismiss_notification, empty_recycle_bin, file_thumbnail, fixed_drives, focus_island,
     focus_window, foreground_app, hold_awake, input_idle_ms, install_crash_logger, internet_online,
     island_has_focus, lan_addresses, launch_app, list_apps, lower_thread_priority, memory_load,
@@ -29,11 +29,13 @@ pub use linux::{
     start_in_terminal, start_launcher_hotkey, start_media, start_network_watch,
     start_notification_watch, start_peek_watch, start_system_watch, system_disk_free,
     system_prefers_french, wait_for_process_exit, watch_file_drops, watch_webview, window_in_front,
-    window_title, window_titles, write_clipboard,
+    window_title, window_titles, write_clipboard, mic_muted, set_mic_mute, watch_capture,
+    on_mic_hotkey, set_mic_hotkey, brightness, set_brightness, warmth, set_warmth, power_mode,
+    set_power_mode, round_window,
 };
 #[cfg(target_os = "macos")]
 pub use macos::{
-    agent_window, allow_island_camera, capabilities, capture_in_use, cpu_times,
+    agent_window, allow_island_camera, capabilities, capture_in_use, capture_kinds, cpu_times,
     dismiss_notification, empty_recycle_bin, file_thumbnail, fixed_drives, focus_island,
     focus_window, foreground_app, hold_awake, input_idle_ms, install_crash_logger, internet_online,
     island_has_focus, lan_addresses, launch_app, list_apps, lower_thread_priority, memory_load,
@@ -46,11 +48,13 @@ pub use macos::{
     start_in_terminal, start_launcher_hotkey, start_media, start_network_watch,
     start_notification_watch, start_peek_watch, start_system_watch, system_disk_free,
     system_prefers_french, wait_for_process_exit, watch_file_drops, watch_webview, window_in_front,
-    window_title, window_titles, write_clipboard,
+    window_title, window_titles, write_clipboard, mic_muted, set_mic_mute, watch_capture,
+    on_mic_hotkey, set_mic_hotkey, brightness, set_brightness, warmth, set_warmth, power_mode,
+    set_power_mode, round_window,
 };
 #[cfg(target_os = "windows")]
 pub use windows::{
-    agent_window, allow_island_camera, capabilities, capture_in_use, cpu_times,
+    agent_window, allow_island_camera, capabilities, capture_in_use, capture_kinds, cpu_times,
     dismiss_notification, empty_recycle_bin, file_thumbnail, fixed_drives, focus_island,
     focus_window, foreground_app, hold_awake, input_idle_ms, install_crash_logger, internet_online,
     island_has_focus, lan_addresses, launch_app, list_apps, lower_thread_priority, memory_load,
@@ -63,7 +67,9 @@ pub use windows::{
     start_in_terminal, start_launcher_hotkey, start_media, start_network_watch,
     start_notification_watch, start_peek_watch, start_system_watch, system_disk_free,
     system_prefers_french, wait_for_process_exit, watch_file_drops, watch_webview, window_in_front,
-    window_title, window_titles, write_clipboard,
+    window_title, window_titles, write_clipboard, mic_muted, set_mic_mute, watch_capture,
+    on_mic_hotkey, set_mic_hotkey, brightness, set_brightness, warmth, set_warmth, power_mode,
+    set_power_mode, round_window,
 };
 
 /// The app in front: its program's name ("Code", "chrome") and window title.

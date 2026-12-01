@@ -19,7 +19,7 @@ const icon = (d: ReactNode) => (
   </svg>
 );
 
-/** "Bienvenue sur Quiera · survole-moi". */
+/** "Bienvenue sur Ultimate Notch · survole-moi". */
 export function WelcomePill() {
   const t = useT().welcome;
   const hover = useSettings().general.openOnHover;

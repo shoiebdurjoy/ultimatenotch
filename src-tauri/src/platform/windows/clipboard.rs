@@ -35,7 +35,7 @@ const SETTLE_TIMER: usize = 1;
 const SETTLE_MS: u32 = 120;
 
 static HANDLER: OnceLock<Mutex<Handler>> = OnceLock::new();
-/// The clipboard's sequence number after Quiera's own write: that change is
+/// The clipboard's sequence number after Ultimate Notch's own write: that change is
 /// not a new copy.
 static OWN_WRITE: AtomicU32 = AtomicU32::new(0);
 /// The last sequence number read, so one change is reported once.
@@ -71,7 +71,7 @@ unsafe fn run_window() -> windows::core::Result<()> {
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE::default(),
             class,
-            w!("Quiera clipboard"),
+            w!("Ultimate Notch clipboard"),
             WS_POPUP,
             0,
             0,
@@ -192,6 +192,12 @@ fn read_dword(hwnd: HWND, format: u32) -> Option<u32> {
 
 fn read_content() -> Option<ClipContent> {
     let mut clipboard = arboard::Clipboard::new().ok()?;
+    // Files first: Explorer may add their names as text too.
+    if let Ok(files) = clipboard.get().file_list()
+        && !files.is_empty()
+    {
+        return Some(ClipContent::Files(files));
+    }
     if let Ok(text) = clipboard.get_text()
         && !text.trim().is_empty()
     {
@@ -211,6 +217,7 @@ pub fn write_clipboard(content: &ClipContent) -> Result<(), String> {
     let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     let result = match content {
         ClipContent::Text(text) => clipboard.set_text(text.as_str()),
+        ClipContent::Files(files) => clipboard.set().file_list(files),
         ClipContent::Image(image) => clipboard.set_image(arboard::ImageData {
             width: image.width as usize,
             height: image.height as usize,

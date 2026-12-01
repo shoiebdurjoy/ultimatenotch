@@ -272,6 +272,9 @@ function General({ settings, save }: { settings: Settings; save: ReturnType<type
         <Row title={t.fullscreen} description={t.fullscreenHint}>
           <Toggle label={t.fullscreen} on={g.hideInFullscreen} onChange={(on) => set({ hideInFullscreen: on })} />
         </Row>
+        <Row title={t.gameStrip} description={t.gameStripHint}>
+          <Toggle label={t.gameStrip} on={g.gameStrip} onChange={(on) => set({ gameStrip: on })} />
+        </Row>
         <Row title={t.motion} description={t.motionHint}>
           <Choice
             value={g.motion}
@@ -280,6 +283,18 @@ function General({ settings, save }: { settings: Settings; save: ReturnType<type
               { value: "system", label: t.motions.system },
               { value: "reduced", label: t.motions.reduced },
               { value: "full", label: t.motions.full },
+            ]}
+          />
+        </Row>
+        <Row title={t.theme} description={t.themeHint}>
+          <Choice
+            value={g.theme}
+            onChange={(theme) => set({ theme })}
+            options={[
+              { value: "black", label: t.themes.black },
+              { value: "graphite", label: t.themes.graphite },
+              { value: "midnight", label: t.themes.midnight },
+              { value: "glass", label: t.themes.glass },
             ]}
           />
         </Row>
@@ -449,7 +464,7 @@ function Calendar({ settings, save }: { settings: Settings; save: ReturnType<typ
   );
 }
 
-/** AI agents: hooking Quiera into Claude Code, or out; answering from the island. */
+/** AI agents: hooking Ultimate Notch into Claude Code, or out; answering from the island. */
 function Agents({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
   const t = useT().settings.agents;
   const [status, setStatus] = useState<AgentsStatus | null>(null);
@@ -787,6 +802,21 @@ function Companion({ settings, save }: { settings: Settings; save: ReturnType<ty
             ]}
           />
         </Row>
+        <Row title={t.tempo} description={t.tempoHint}>
+          <Choice
+            value={c.pet.tempo}
+            disabled={!c.enabled}
+            onChange={(tempo) => setPet({ tempo })}
+            options={[
+              { value: "calm", label: t.tempos.calm },
+              { value: "normal", label: t.tempos.normal },
+              { value: "lively", label: t.tempos.lively },
+            ]}
+          />
+        </Row>
+        <Row title={t.speech} description={t.speechHint}>
+          <Toggle label={t.speech} on={c.pet.speech} disabled={!c.enabled} onChange={(speech) => setPet({ speech })} />
+        </Row>
       </Group>
       <Group title={t.day}>
         <Row title={t.greetings} description={t.greetingsHint}>
@@ -812,6 +842,16 @@ function Companion({ settings, save }: { settings: Settings; save: ReturnType<ty
         <Row title={t.health} description={t.healthHint}>
           <Toggle label={t.health} on={c.health} disabled={!c.enabled} onChange={(health) => set({ health })} />
         </Row>
+        {(["cpuHigh", "gpuHigh", "memoryHigh"] as const).map((key) => (
+          <Row key={key} title={t.highs[key]} description={t.highHint}>
+            <Choice
+              value={String(c[key])}
+              disabled={!c.enabled || !c.health}
+              onChange={(v) => set({ [key]: Number(v) })}
+              options={["80", "90", "95"].map((v) => ({ value: v, label: `${v}%` }))}
+            />
+          </Row>
+        ))}
         <Row title={t.appCheck} description={t.appCheckHint}>
           <Toggle label={t.appCheck} on={c.appCheck} disabled={!c.enabled} onChange={(appCheck) => set({ appCheck })} />
         </Row>
@@ -871,6 +911,9 @@ function Peeks({ settings, save }: { settings: Settings; save: ReturnType<typeof
       </Row>
       <Row title={t.volume} description={t.volumeHint}>
         <Toggle label={t.volumeLabel} on={p.volume} onChange={(on) => set({ volume: on })} />
+      </Row>
+      <Row title={t.mic} description={t.micHint}>
+        <Toggle label={t.micLabel} on={p.mic} onChange={(on) => set({ mic: on })} />
       </Row>
     </Group>
   );
@@ -937,10 +980,10 @@ function Updates({ settings, save }: { settings: Settings; save: ReturnType<type
   );
 }
 
-/** Quiera's icon (`src-tauri/icons/source.svg`): the cloud of quiera.eu. */
+/** Ultimate Notch's icon (`src-tauri/icons/source.svg`): the cloud of quiera.eu. */
 function AppLogo() {
   return (
-    <svg className="about-mark" viewBox="0 0 64 64" role="img" aria-label="Quiera">
+    <svg className="about-mark" viewBox="0 0 64 64" role="img" aria-label="Ultimate Notch">
       <g fill="#7136ff">
         <circle cx="32.2" cy="26.9" r="16.6" />
         <circle cx="17.7" cy="36.5" r="13.7" />
@@ -961,7 +1004,7 @@ function About({ settings, save }: { settings: Settings; save: ReturnType<typeof
   return (
     <div className="about">
       <AppLogo />
-      <div className="about-name">Quiera</div>
+      <div className="about-name">Ultimate Notch</div>
       <div className="about-version">{t.version(status?.current ?? "")}</div>
       <p className="about-text">{t.text}</p>
       <div className="about-links">
@@ -1039,7 +1082,7 @@ export function SettingsApp() {
 
   return (
     <div className="window">
-      <TitleBar title="Quiera" />
+      <TitleBar title="Ultimate Notch" />
       <div className="app">
       <nav className="nav">
         <div className="nav-title">{t.windowTitle}</div>

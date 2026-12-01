@@ -1,0 +1,46 @@
+.game-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100%;
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.game-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.game-label {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 10px;
+  letter-spacing: 0.4px;
+}
+
+.game-value {
+  /* Colour eases between tones; numbers never jump in width. */
+  transition: color 300ms ease;
+}
+
+.game-unit {
+  margin-left: 1px;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 9.5px;
+}
+
+.game-stat--calm .game-value {
+  color: #d9f7e2;
+}
+
+.game-stat--busy .game-value {
+  color: #ffc861;
+}
+
+.game-stat--hot .game-value {
+  color: #ff6961;
+}

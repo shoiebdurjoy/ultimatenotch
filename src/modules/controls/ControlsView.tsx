@@ -1,10 +1,12 @@
 import { useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import * as ctl from "../../ipc/controls";
-import type { Controls, RadioKind } from "../../ipc/controls";
+import type { Controls, PowerMode, RadioKind } from "../../ipc/controls";
+import { toggleMic } from "../../ipc/mic";
+import { useMic } from "../mic/store";
 import { levelAt, shownLevel } from "./format";
-import { BluetoothIcon, HeadphonesIcon, SpeakerIcon, WifiIcon } from "./icons";
-import { refreshControls, setOutputsOpen, useControls, useOutputsOpen } from "./store";
+import { BluetoothIcon, BoltIcon, HeadphonesIcon, MicIcon, MoonIcon, SpeakerIcon, SunIcon, WifiIcon } from "./icons";
+import { patchScreen, refreshControls, refreshScreen, setOutputsOpen, useControls, useOutputsOpen, useScreen } from "./store";
 import { useT } from "../../i18n";
 import "./controls.css";
 
@@ -223,11 +225,77 @@ function AppList({ apps }: { apps: Controls["apps"] }) {
   );
 }
 
+const NEXT_POWER: Record<PowerMode, PowerMode> = { efficiency: "balanced", balanced: "performance", performance: "efficiency" };
+/** The warm screen's strength when switched on. */
+const WARM_ON = 60;
+
+/** Mic, warm screen and power mode: one tap each. */
+function QuickChips() {
+  const t = useT().controls;
+  const mic = useMic();
+  const screen = useScreen();
+  const warm = (screen?.warmth ?? 0) > 0;
+  const power = screen?.power ?? null;
+  const tap = (fn: () => void) => (e: React.MouseEvent) => {
+    e.stopPropagation();
+    fn();
+  };
+  return (
+    <div className="ctl-chips">
+      <motion.button
+        className={`ctl-chip ${mic.muted ? "ctl-chip--alert" : ""}`}
+        whileTap={{ scale: 0.95 }}
+        transition={spring}
+        disabled={mic.muted === null}
+        title={t.micHint}
+        aria-pressed={mic.muted === true}
+        onClick={tap(() => toggleMic().catch(ignore))}
+      >
+        <MicIcon size={16} muted={mic.muted === true} />
+        {mic.muted ? t.micMuted : t.mic}
+      </motion.button>
+      <motion.button
+        className={`ctl-chip ${warm ? "ctl-chip--warm" : ""}`}
+        whileTap={{ scale: 0.95 }}
+        transition={spring}
+        disabled={!screen}
+        title={t.warmHint}
+        aria-pressed={warm}
+        onClick={tap(() => {
+          const level = warm ? 0 : WARM_ON;
+          patchScreen({ warmth: level });
+          ctl.setWarmth(level).catch(() => refreshScreen());
+        })}
+      >
+        <MoonIcon size={15} />
+        {t.warm}
+      </motion.button>
+      <motion.button
+        className={`ctl-chip ${power === "performance" ? "ctl-chip--perf" : power === "efficiency" ? "ctl-chip--eco" : ""}`}
+        whileTap={{ scale: 0.95 }}
+        transition={spring}
+        disabled={!power}
+        title={t.powerHint}
+        onClick={tap(() => {
+          if (!power) return;
+          const next = NEXT_POWER[power];
+          patchScreen({ power: next });
+          ctl.setPower(next).catch(() => refreshScreen());
+        })}
+      >
+        <BoltIcon size={15} />
+        {power ? t.power[power] : t.power.balanced}
+      </motion.button>
+    </div>
+  );
+}
+
 /** The Controls tab: radios, audio output, master and app volumes. */
 export function ControlsView() {
   const t = useT().controls;
   const controls = useControls();
   const outputsOpen = useOutputsOpen();
+  const screen = useScreen();
   if (!controls) return <div className="ctl" />;
   const { radios, outputs, volume, apps } = controls;
   const current = outputs.find((o) => o.default);
@@ -239,6 +307,8 @@ export function ControlsView() {
           <Toggle key={r.kind} kind={r.kind} on={r.on} />
         ))}
       </div>
+
+      <QuickChips />
 
       {outputs.length > 0 && (
         <motion.button
@@ -257,6 +327,7 @@ export function ControlsView() {
         </motion.button>
       )}
 
+      <div className="ctl-row">
       {volume && (
         <PillSlider big level={volume.level} muted={volume.muted} label={t.volume} onLevel={(l) => ctl.setVolume(l).catch(ignore)}>
           <button
@@ -273,6 +344,15 @@ export function ControlsView() {
           <span className="ctl-pill-label">{t.volume}</span>
         </PillSlider>
       )}
+      {screen?.brightness != null && (
+        <PillSlider big level={screen.brightness} muted={false} label={t.brightness} onLevel={(l) => ctl.setBrightness(l).catch(ignore)}>
+          <span className="ctl-pill-icon">
+            <SunIcon size={17} />
+          </span>
+          <span className="ctl-pill-label">{t.brightness}</span>
+        </PillSlider>
+      )}
+      </div>
 
       <AnimatePresence mode="wait" initial={false}>
         {outputsOpen ? (

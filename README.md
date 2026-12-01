@@ -1,26 +1,36 @@
 <div align="center">
-    <img src="https://quiera.eu/favicon.svg" width="90" height="90" />
-    <p>
-      <img src="https://img.shields.io/badge/Rust-stable-B7410E?logo=rust&logoColor=white" alt="Rust">
-      <img src="https://img.shields.io/badge/Platform-Windows-2A2470" alt="For Windows">
-      <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL_3.0-3B2F7E" alt="GPL-3.0 license"></a>
-    </p>
-  
-  [Website](https://quiera.eu/) • [Download](https://github.com/quierapro/quiera-island/releases/latest/download/Quiera-Setup-x64.exe) • [Support](https://github.com/quierapro/quiera-island/issues)
-</div>
 
-# Quiera
+# Ultimate Notch
 
-A Dynamic Island for Windows: an island at the top of your screen for music and synced lyrics, your meetings, a timer, a launcher, notifications, quick controls, a Shelf that sends files to your phone, and your AI coding agents (Claude Code, Codex). Built for Windows 11 first.
+**by Durjoy**
 
-<p align="center">
-  <img src="docs/assets/demo.gif" alt="Quiera demo: idle clock, music with synced lyrics, launcher, notifications, controls and Shelf" width="720">
+<p>
+  <img src="https://img.shields.io/badge/Rust-stable-B7410E?logo=rust&logoColor=white" alt="Rust">
+  <img src="https://img.shields.io/badge/Platform-Windows-2A2470" alt="For Windows">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL_3.0-3B2F7E" alt="GPL-3.0 license"></a>
 </p>
 
-> [!NOTE]
-> **Early development.** Expect rough edges and breaking changes between releases.
+[Releases](https://github.com/shoiebdurjoy/ultimatenotch/releases) • [Issues](https://github.com/shoiebdurjoy/ultimatenotch/issues)
+</div>
 
-## Features
+A Dynamic Island for Windows: an island at the top of your screen for music and synced lyrics, your meetings, a timer, a launcher, notifications, quick controls, a Shelf that sends files to your phone, your AI coding agents (Claude Code, Codex), a desktop companion, a game strip, and more. Built for Windows 11 first, light on the CPU.
+
+> [!NOTE]
+> Ultimate Notch is based on [Quiera](https://github.com/quierapro/quiera-island) by the Quiera contributors, and like it is free software under the [GPL-3.0](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## New in Ultimate Notch
+
+- **Mic mute key**: Ctrl+Alt+M mutes every microphone in every app; the island shows a call's length and a dot while the camera or mic is in use.
+- **More quick controls**: monitor brightness (DDC/CI, desktop monitors too), a warm screen for the evening, Windows power mode.
+- **Clipboard**: copied files, filters (pinned, links, images, files).
+- **Notification history**: notifications stay under "Earlier" after Windows lets them go.
+- **Repeating reminders**: "remind me every weekday at 9 am to …".
+- **Themes**: Black, Graphite, Midnight, Glass.
+- **Game strip**: over a fullscreen game, a slim CPU / GPU / RAM strip (GPU temperature and VRAM on NVIDIA), clicks go to the game.
+- **Web drawer**: a pinned site in a rounded drawer under the island.
+- **Lighter**: idle threads sleep instead of polling; the pet's idle motion comes in bursts.
+
+## Features (from Quiera)
 
 **At a glance**
 - **Clock & media**: shows the time at rest and what is playing (Spotify, browsers and any app using Windows media controls), with synced lyrics and a player adapted from Bloom.

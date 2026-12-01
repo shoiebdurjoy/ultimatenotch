@@ -22,6 +22,10 @@ import {
   onCompanionNudge,
   onDistraction,
   onFocusDone,
+  getFeeling,
+  onDrift,
+  onFeeling,
+  type Feeling,
   onHealth,
   onMoment,
   onNetwork,
@@ -32,6 +36,8 @@ import {
 } from "../../ipc/companion";
 import type { CalendarEvent } from "../../ipc/calendar";
 import { onClaudeStep } from "../../ipc/claudeUsage";
+import { getPcLive, onDownloadDone, onExportDone, onSlowConnection, rate, size, type PcLive } from "../../ipc/pc";
+import { countdown, liveActivities, type LiveActivity } from "./activities";
 import { openLink } from "../../ipc/notifications";
 import { useLang, useT } from "../../i18n";
 import { useSettings } from "../../settings/store";
@@ -66,6 +72,11 @@ const LEARN_EVERY_MS = 6 * 3_600_000;
 export const PET_MOOD: Record<Mood, PetMood> = { chill: "idle", focus: "focus", music: "music", working: "working", attention: "attention", done: "done", sleepy: "sleep" };
 const PILL_FOCUS_EXTRA = 34;
 const PILL_AWAKE_EXTRA = 20;
+/** A live activity on the right of the pill, and the camera/mic dots. */
+const PILL_ACTIVITY_EXTRA = 92;
+const PILL_DOT_EXTRA = 14;
+/** The pill looks at the PC this often for its live activities. */
+const LIVE_EVERY_MS = 3000;
 
 const MIN = 60_000;
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -297,7 +308,38 @@ export function useCompanion(opts: {
 
   useListen(on, onHealth, (h) => {
     const words = c.health[h.kind];
-    say({ key: `health:${h.kind}`, mood: "attention", title: words.title, text: words.text(h.value), ms: INFO_MS + 3000 });
+    // A busy processor or graphics card: the pet looks strained.
+    say({ key: `health:${h.kind}`, mood: h.kind === "cpu" || h.kind === "gpu" ? "hungry" : "attention", title: words.title, text: words.text(h.value), ms: INFO_MS + 3000 });
+  });
+
+  // How the pet feels about what you are doing; strong feelings are said out loud.
+  const [feeling, setFeeling] = useState<Feeling | null>(null);
+  useEffect(() => {
+    if (on) getFeeling().then(setFeeling).catch(() => {});
+  }, [on]);
+  useListen(on, onFeeling, (f) => {
+    setFeeling(f);
+    if (f === "crying" || f === "angry" || f === "sad" || f === "tired" || f === "proud") {
+      const words = c.feelings[f];
+      say({ key: `feeling:${f}`, mood: f, title: words.title, text: words.text, ms: INFO_MS + 3000 });
+    }
+  });
+
+  // The pet looks back at the day: little real work so far.
+  useListen(on, onDrift, (d) => {
+    say({ key: "drift", mood: "strict", title: c.drift.title, text: c.drift.text(formatSpan(d.workMin * MIN), formatSpan(d.activeMin * MIN)), ms: INFO_MS + 4000 });
+  });
+
+  useListen(on, onDownloadDone, (d) => {
+    say({ key: "download", mood: "done", title: c.download.title, text: c.download.text(d.name, size(d.bytes)), ms: INFO_MS });
+  });
+
+  useListen(on, onExportDone, (e) => {
+    say({ key: "export", mood: "done", title: c.exported.title(e.app), text: c.exported.text(e.minutes), ms: INFO_MS + 5000 });
+  });
+
+  useListen(on, onSlowConnection, (s) => {
+    say({ key: "network", mood: "attention", title: c.network.slow, text: c.network.slowText(s.pingMs ?? 0, s.lost), ms: INFO_MS });
   });
 
   // A meeting about to start: a word two minutes before, with its link.
@@ -441,24 +483,45 @@ export function useCompanion(opts: {
     return () => timers.forEach(clearTimeout);
   }, [on, settings.agentReminders, waitingSince]);
 
+  const pcLive = usePcLive(on);
+  const [activityIndex, setActivityIndex] = useState(0);
+  const activities = liveActivities(pcLive, events, Date.now());
+  const activity: LiveActivity | undefined = activities[activityIndex % Math.max(1, activities.length)];
+
   if (!on) return { on, idle: undefined, idleSize: undefined, notice: null, noticeSize: noticeSize(null), card: null, tools: null };
 
   const minutesLeft = focusing ? Math.ceil((focusUntil - now) / MIN) : 0;
   const awake = runtime.awake.on;
   // Nothing else going on: it mirrors the work in front of you.
   const busy = runtime.activity?.category;
+  // Strong feelings show over everything but an agent asking for you.
+  const strong = feeling === "crying" || feeling === "angry";
+  const felt: PetMood | null = feeling && feeling !== "calm" ? feeling : null;
   const petMood: PetMood =
-    mood !== "chill" ? PET_MOOD[mood] : busy === "code" || busy === "ai" ? "working" : busy === "video" || busy === "design" ? "cool" : busy === "meeting" ? "focus" : "idle";
+    strong && mood !== "attention"
+      ? (feeling as PetMood)
+      : mood !== "chill"
+        ? PET_MOOD[mood]
+        : felt ?? (busy === "code" || busy === "ai" ? "working" : busy === "video" || busy === "design" ? "cool" : busy === "meeting" ? "focus" : "idle");
   const pill = settings.pet.pill;
   const petShown = pill === "always" || (pill === "news" && petMood !== "idle" && petMood !== "sleep");
-  const extras = (focusing ? PILL_FOCUS_EXTRA : 0) + (awake ? PILL_AWAKE_EXTRA : 0);
+  const capturing = !!pcLive && (pcLive.camera || pcLive.mic);
+  const extras = (focusing ? PILL_FOCUS_EXTRA : 0) + (awake ? PILL_AWAKE_EXTRA : 0) + (activity ? PILL_ACTIVITY_EXTRA : 0) + (capturing ? PILL_DOT_EXTRA : 0);
+  // Scrolling over the pill switches between live activities.
+  const switchActivity = (e: React.WheelEvent) => {
+    if (activities.length < 2) return;
+    e.stopPropagation();
+    setActivityIndex((i) => (i + (e.deltaY > 0 ? 1 : activities.length - 1)) % activities.length);
+  };
   const idle =
     petShown || extras ? (
-      <div className="companion-idle">
-        {petShown && <Pet kind={settings.pet.kind} theme={settings.pet.theme} mood={petMood} still={reduced} frame="tight" className="companion-pill-pet" />}
+      <div className="companion-idle" onWheel={switchActivity}>
+        {petShown && <Pet kind={settings.pet.kind} theme={settings.pet.theme} mood={petMood} still={reduced} tempo={settings.pet.tempo} frame="tight" className="companion-pill-pet" />}
         <IdleClock />
         {focusing && <span className="companion-pill-focus">{minutesLeft}′</span>}
         {awake && <AwakeGlyph />}
+        {activity && <ActivityChip activity={activity} more={activities.length - 1} />}
+        {capturing && <CaptureDots camera={pcLive!.camera} mic={pcLive!.mic} />}
       </div>
     ) : undefined;
   const idleSize: Size | undefined = idle ? [(petShown ? PILL[0] : 124) + extras, PILL[1], PILL[2]] : undefined;
@@ -471,6 +534,59 @@ export function useCompanion(opts: {
     card: <CompanionCard mood={petMood} reduced={reduced} usage={usage} learned={learned} persona={persona()} />,
     tools: <ToolsPanel />,
   };
+}
+
+/** The PC's live look for the pill: downloads, exports, camera and mic. */
+function usePcLive(on: boolean): PcLive | null {
+  const [live, setLive] = useState<PcLive | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let alive = true;
+    const look = () => getPcLive().then((l) => alive && setLive(l)).catch(() => {});
+    look();
+    const id = setInterval(look, LIVE_EVERY_MS);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [on]);
+  return on ? live : null;
+}
+
+/** One live activity on the right of the pill: a ring and a few words. */
+function ActivityChip({ activity, more }: { activity: LiveActivity; more: number }) {
+  const t = useT().companion.live;
+  // A meeting counts down every second.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (activity.kind !== "meeting") return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [activity.kind]);
+  const label =
+    activity.kind === "export" ? t.export(activity.app, activity.minutes) : activity.kind === "download" ? t.download(activity.name, rate(activity.bps), activity.count) : t.meeting(activity.title, countdown(activity.startsAt - now));
+  const short = activity.kind === "export" ? `${activity.minutes}′` : activity.kind === "download" ? rate(activity.bps) : countdown(activity.startsAt - now);
+  return (
+    <span key={activity.key} className={`companion-live companion-live--${activity.kind}`} title={more ? `${label} · ${t.scroll}` : label} aria-label={label}>
+      <svg className="companion-live-ring" width="16" height="16" viewBox="0 0 20 20" aria-hidden="true">
+        <circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
+        <circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeDasharray="14 47" />
+      </svg>
+      <span className="companion-live-text">{short}</span>
+      {more > 0 && <span className="companion-live-more">+{more}</span>}
+    </span>
+  );
+}
+
+/** Green: the camera is on. Orange: the microphone is on. Like a phone's privacy dots. */
+function CaptureDots({ camera, mic }: { camera: boolean; mic: boolean }) {
+  const t = useT().companion.live;
+  return (
+    <span className="companion-dots" title={camera && mic ? t.both : camera ? t.camera : t.mic}>
+      {camera && <span className="companion-dot companion-dot--camera" />}
+      {mic && <span className="companion-dot companion-dot--mic" />}
+    </span>
+  );
 }
 
 /** A small cup: the PC is kept awake. */

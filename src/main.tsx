@@ -4,6 +4,7 @@ import App from "./App";
 import { Recover } from "./Recover";
 import { reportUncaught } from "./errors";
 import "./styles/tokens.css";
+import "./styles/motion.css";
 
 reportUncaught("island");
 

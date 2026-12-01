@@ -1,4 +1,4 @@
-//! Sending Shelf files to a phone. Quiera serves them on the local network at
+//! Sending Shelf files to a phone. Ultimate Notch serves them on the local network at
 //! an unguessable link shown as a QR code: the phone's camera opens it and the
 //! files download, on iPhone and Android alike, with no app. A link lasts ten
 //! minutes, and nothing goes through the Internet. The other way is Windows'
@@ -132,7 +132,7 @@ pub fn pick_ip(route: Option<IpAddr>, lan: &[Ipv4Addr]) -> Option<IpAddr> {
     }
 }
 
-/// The address and port phones reach Quiera at, its server started if needed.
+/// The address and port phones reach Ultimate Notch at, its server started if needed.
 pub fn server_address() -> Result<(IpAddr, u16), String> {
     let ip = local_ip().ok_or(tr(
         "Pas de réseau local : connecte le PC au Wi-Fi ou à une box.",
@@ -306,8 +306,8 @@ fn handle(stream: TcpStream) -> io::Result<()> {
                     pick(french, "Ce lien a expiré", "This link has expired"),
                     pick(
                         french,
-                        "Refais le QR code dans les réglages de Quiera (Agents IA).",
-                        "Make a new QR code in Quiera's settings (AI agents).",
+                        "Refais le QR code dans les réglages d'Ultimate Notch (Agents IA).",
+                        "Make a new QR code in Ultimate Notch's settings (AI agents).",
                     ),
                 )
                 .as_bytes(),
@@ -343,8 +343,8 @@ fn handle(stream: TcpStream) -> io::Result<()> {
                 pick(french, "Ce lien a expiré", "This link has expired"),
                 pick(
                     french,
-                    "Renvoie le fichier depuis Quiera pour avoir un nouveau code.",
-                    "Send the file again from Quiera to get a new code.",
+                    "Renvoie le fichier depuis Ultimate Notch pour avoir un nouveau code.",
+                    "Send the file again from Ultimate Notch to get a new code.",
                 ),
             )
             .as_bytes(),
@@ -571,27 +571,27 @@ fn page(token: &str, files: &[PathBuf], french: bool) -> String {
     let (lang, heading, intro, footer) = if french {
         (
             "fr",
-            "Envoyé depuis Quiera",
-            "le lien expire 10 minutes après sa création dans Quiera. Pour garder une photo dans tes photos, touche-la longuement.",
+            "Envoyé depuis Ultimate Notch",
+            "le lien expire 10 minutes après sa création dans Ultimate Notch. Pour garder une photo dans tes photos, touche-la longuement.",
             "Les fichiers viennent directement du PC, sur ton réseau local.",
         )
     } else {
         (
             "en",
-            "Sent from Quiera",
-            "the link expires 10 minutes after it was made in Quiera. To keep a photo in your photos, press and hold it.",
+            "Sent from Ultimate Notch",
+            "the link expires 10 minutes after it was made in Ultimate Notch. To keep a photo in your photos, press and hold it.",
             "The files come straight from the PC, over your local network.",
         )
     };
     format!(
-        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\"><title>Quiera · {count}</title><style>{STYLE}</style></head><body><main><h1>{heading}</h1><p>{count} · {intro}</p>{rows}<footer>{footer}</footer></main></body></html>"
+        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\"><title>Ultimate Notch · {count}</title><style>{STYLE}</style></head><body><main><h1>{heading}</h1><p>{count} · {intro}</p>{rows}<footer>{footer}</footer></main></body></html>"
     )
 }
 
 fn message_page(french: bool, title: &str, text: &str) -> String {
     let lang = if french { "fr" } else { "en" };
     format!(
-        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\"><title>Quiera · {title}</title><style>{STYLE}</style></head><body><main><h1>{title}</h1><p>{text}</p></main></body></html>"
+        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\"><title>Ultimate Notch · {title}</title><style>{STYLE}</style></head><body><main><h1>{title}</h1><p>{text}</p></main></body></html>"
     )
 }
 
@@ -771,8 +771,8 @@ mod tests {
         assert!(prefers_french(" FR"));
         assert!(!prefers_french("en-US,en;q=0.9,fr;q=0.8"));
         assert!(!prefers_french(""));
-        assert!(page("t", &[], true).contains("Envoyé depuis Quiera"));
-        assert!(page("t", &[], false).contains("Sent from Quiera"));
+        assert!(page("t", &[], true).contains("Envoyé depuis Ultimate Notch"));
+        assert!(page("t", &[], false).contains("Sent from Ultimate Notch"));
     }
 
     #[test]

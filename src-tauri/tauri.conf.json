@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Quiera",
+  "productName": "Ultimate Notch",
   "version": "0.1.6",
   "identifier": "app.quiera",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "island",
-        "title": "Quiera",
+        "title": "Ultimate Notch",
         "width": 680,
         "height": 380,
         "decorations": false,
@@ -37,10 +37,12 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "publisher": "Quiera contributors",
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "Durjoy",
     "category": "Utility",
-    "shortDescription": "An island at the top of your screen",
+    "shortDescription": "Ultimate Notch by Durjoy: an island at the top of your screen",
     "license": "GPL-3.0-or-later",
     "icon": [
       "icons/32x32.png",
@@ -53,7 +55,10 @@
     "licenseFile": "installer/notice.txt",
     "windows": {
       "nsis": {
-        "languages": ["French", "English"],
+        "languages": [
+          "French",
+          "English"
+        ],
         "installMode": "currentUser"
       }
     }
@@ -62,7 +67,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDkyNjhFOEZENTlFNTU2NUUKUldSZVZ1VlovZWhva3VZMjd1MkNtbTZzaFJJb0Z5ejdyUkxYMURRYWs2ejlTRmtFVXV6ZWljc3kK",
       "endpoints": [
-        "https://github.com/quierapro/quiera-island/releases/latest/download/latest.json"
+        "https://github.com/shoiebdurjoy/ultimatenotch/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

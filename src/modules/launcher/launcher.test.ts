@@ -101,7 +101,7 @@ describe("compose", () => {
 });
 
 describe("asksForSettings", () => {
-  it("opens Quiera's settings from a few words", () => {
+  it("opens Ultimate Notch's settings from a few words", () => {
     expect(asksForSettings("régl")).toBe(true);
     expect(asksForSettings("Paramètres")).toBe(true);
     expect(asksForSettings("settings")).toBe(true);

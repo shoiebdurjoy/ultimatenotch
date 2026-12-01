@@ -5,13 +5,16 @@ mod calendar;
 mod clipboard;
 mod companion;
 mod controls;
+mod drawer;
 mod files;
+mod game;
 mod i18n;
 mod icon_cache;
 mod island;
 mod launcher;
 mod lyrics;
 mod media;
+mod mic;
 mod notifications;
 mod peeks;
 mod platform;
@@ -29,12 +32,12 @@ use tauri::Manager;
 
 pub use agents::{EVENT_ARG as AGENT_EVENT_ARG, STATUS_ARG as AGENT_STATUS_ARG};
 
-/// Quiera started as an AI agent's hook: see `agents`.
+/// Ultimate Notch started as an AI agent's hook: see `agents`.
 pub fn run_agent_hook(source: &str) {
     agents::run_hook(source);
 }
 
-/// Quiera started as Claude Code's status line: see `agents`.
+/// Ultimate Notch started as Claude Code's status line: see `agents`.
 pub fn run_agent_status(source: &str) {
     agents::run_status(source);
 }
@@ -134,6 +137,9 @@ pub fn run() {
             clipboard::start(app.handle());
             notifications::start(app.handle());
             launcher::start(app.handle());
+            // After the launcher: its shortcut thread holds Ctrl+Alt+M too.
+            mic::start(app.handle());
+            game::start(app.handle());
             island::start_shortcut(app.handle());
             files::start();
             apply::at_start(app.handle());
@@ -184,6 +190,9 @@ pub fn run() {
             companion::companion_break_done,
             companion::companion_note_get,
             companion::companion_focus,
+            companion::pcwatch::companion_pc_live,
+            companion::companion_feeling,
+            companion::pcwatch::companion_speed_test,
             companion::companion_night_light,
             companion::unsaved::companion_unsaved,
             companion::history::companion_history,
@@ -226,6 +235,16 @@ pub fn run() {
             launcher::launcher_files,
             launcher::launcher_open_file,
             controls::controls_state,
+            mic::mic_state,
+            game::game_strip,
+            drawer::drawer_toggle,
+            drawer::drawer_close,
+            game::game_stats,
+            controls::controls_screen,
+            controls::controls_set_brightness,
+            controls::controls_set_warmth,
+            controls::controls_set_power,
+            mic::mic_toggle,
             controls::controls_set_radio,
             controls::controls_set_output,
             controls::controls_set_volume,
@@ -255,8 +274,14 @@ pub fn run() {
             dev_bench_requested,
             dev_shelf_add
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Quiera");
+        .build(tauri::generate_context!())
+        .expect("error while running Ultimate Notch")
+        .run(|_, event| {
+            // The warm screen is Ultimate Notch's: the colours go back on quit.
+            if let tauri::RunEvent::Exit = event {
+                controls::reset_warmth();
+            }
+        });
 }
 
 /// Sends panics to the log file before the default handler runs.

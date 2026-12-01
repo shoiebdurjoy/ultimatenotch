@@ -1,4 +1,4 @@
-//! URLs of Quiera's custom protocols as the web view loads them: Windows
+//! URLs of Ultimate Notch's custom protocols as the web view loads them: Windows
 //! web views see custom schemes as `http://<scheme>.localhost`.
 
 pub fn url(scheme: &str, path: &str) -> String {

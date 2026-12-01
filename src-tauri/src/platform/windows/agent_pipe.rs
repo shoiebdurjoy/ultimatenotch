@@ -106,7 +106,7 @@ pub fn serve_agent_pipe(
         let mut first = true;
         loop {
             // The first instance must be new: no other program may have
-            // created the pipe before Quiera to listen in its place.
+            // created the pipe before Ultimate Notch to listen in its place.
             let open_mode = if first {
                 PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE
             } else {
@@ -167,7 +167,7 @@ fn answer(file: File, handler: &AgentHandler) {
 }
 
 /// Sends one message to the island, and with `reply`, waits for its answer
-/// (none when Quiera is not running, or has nothing to say: the agent then
+/// (none when Ultimate Notch is not running, or has nothing to say: the agent then
 /// goes on as if nothing had been sent).
 pub fn send_agent_message(message: &str, reply: bool) -> Option<String> {
     let sid = user_sid()?;
@@ -206,7 +206,7 @@ mod tests {
     /// The real pipe: a message sent arrives, and a hook run as the agent
     /// would run it (`QUIERA_EXE`: the built app) gets through too.
     #[test]
-    #[ignore = "opens the user's agents pipe: run by hand, with Quiera closed"]
+    #[ignore = "opens the user's agents pipe: run by hand, with Ultimate Notch closed"]
     fn messages_go_through_the_pipe() {
         let (sent, received) = mpsc::channel();
         let sent = Mutex::new(sent);

@@ -31,7 +31,7 @@ export function CompanionNotice({ notice, pet, reduced }: { notice: Notice; pet:
   return (
     <div className={`nudge ${buttons.length ? "" : "nudge--info"}`}>
       <div className="nudge-head">
-        <Pet kind={pet.kind} theme={pet.theme} mood={notice.mood} still={reduced} frame="tight" className="nudge-pet" />
+        <Pet kind={pet.kind} theme={pet.theme} mood={notice.mood} still={reduced} tempo={pet.tempo} frame="tight" className="nudge-pet" />
         <span className="nudge-text">
           <span className="nudge-title">{notice.title}</span>
           <span className="nudge-sub">{notice.text}</span>

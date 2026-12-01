@@ -8,8 +8,9 @@ use windows::Win32::System::Power::{
     ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
 };
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_QWORD, RegCloseKey, RegEnumKeyExW, RegGetValueW,
-    RegOpenKeyExW,
+    HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, KEY_READ, REG_NOTIFY_CHANGE_LAST_SET,
+    REG_NOTIFY_CHANGE_NAME, RRF_RT_REG_QWORD, RegCloseKey, RegEnumKeyExW, RegGetValueW,
+    RegNotifyChangeKeyValue, RegOpenKeyExW,
 };
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
@@ -156,12 +157,101 @@ pub fn hold_awake(on: bool) {
 /// Windows' privacy settings record it: an app in use has a start time and
 /// no stop time yet.
 pub fn capture_in_use() -> bool {
-    [
-        w!(r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam"),
-        w!(r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"),
-    ]
-    .into_iter()
-    .any(|path| Key::open(HKEY_CURRENT_USER, path).is_some_and(|key| key.any_in_use(true)))
+    let (camera, mic) = capture_kinds();
+    camera || mic
+}
+
+/// (camera, microphone): each in use right now by some app.
+pub fn capture_kinds() -> (bool, bool) {
+    let in_use = |path| Key::open(HKEY_CURRENT_USER, path).is_some_and(|key| key.any_in_use(true));
+    (
+        in_use(w!(
+            r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam"
+        )),
+        in_use(w!(
+            r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+        )),
+    )
+}
+
+/// Calls `changed(camera, mic)` each time a call app starts or stops using
+/// the camera or the microphone. The thread sleeps until Windows changes
+/// the consent store: no polling, nothing to do while nothing happens.
+pub fn watch_capture(changed: impl Fn(bool, bool) + Send + 'static) {
+    use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForMultipleObjects};
+    let spawned = std::thread::Builder::new()
+        .name("quiera-capture".into())
+        .spawn(move || {
+            let base = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\";
+            let open = |name: &str| {
+                let path = windows::core::HSTRING::from(format!("{base}{name}"));
+                let mut key = HKEY::default();
+                // SAFETY: a valid path; `key` receives the handle.
+                let status = unsafe {
+                    RegOpenKeyExW(HKEY_CURRENT_USER, &path, None, KEY_NOTIFY | KEY_READ, &mut key)
+                };
+                (status == ERROR_SUCCESS).then_some(Key(key))
+            };
+            let keys: Vec<Key> = ["webcam", "microphone"].into_iter().filter_map(open).collect();
+            if keys.is_empty() {
+                return;
+            }
+            // SAFETY: unnamed auto-reset events, owned by this thread.
+            let events: Vec<_> = keys
+                .iter()
+                .filter_map(|_| unsafe { CreateEventW(None, false, false, None) }.ok())
+                .collect();
+            if events.len() != keys.len() {
+                return;
+            }
+            let arm = |key: &Key, event| {
+                // SAFETY: an open key and a live event; asynchronous notice.
+                unsafe {
+                    RegNotifyChangeKeyValue(
+                        key.0,
+                        true,
+                        REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET,
+                        Some(event),
+                        true,
+                    )
+                }
+            };
+            let mut last = capture_kinds();
+            changed(last.0, last.1);
+            loop {
+                for (key, event) in keys.iter().zip(&events) {
+                    let _ = arm(key, *event);
+                }
+                // SAFETY: waits on events this thread owns.
+                unsafe { WaitForMultipleObjects(&events, false, INFINITE) };
+                // Apps write start and stop in quick bursts: settle first.
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let now = capture_kinds();
+                if now != last {
+                    last = now;
+                    changed(now.0, now.1);
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        log::warn!("could not watch the camera and microphone: {e}");
+    }
+}
+
+/// Apps that use the camera or microphone for calls, meetings and recording.
+/// Background holders (audio drivers, rundll32, effects) are ignored, so the
+/// dot means "you are on a call", as on a phone.
+const CALL_APPS: [&str; 16] = [
+    "zoom", "teams", "discord", "slack", "skype", "webex", "whatsapp", "telegram", "signal",
+    "chrome", "msedge", "firefox", "brave", "opera", "obs64", "meet",
+];
+
+/// The registry names an app by its path (`C:#Program Files#Zoom#bin#Zoom.exe`)
+/// or its package (`MicrosoftTeams_8wekyb3d8bbwe`).
+fn is_call_app(name: &str) -> bool {
+    let name = name.to_lowercase();
+    let file = name.rsplit('#').next().unwrap_or(&name);
+    CALL_APPS.iter().any(|app| file.contains(app))
 }
 
 struct Key(HKEY);
@@ -226,7 +316,10 @@ impl Key {
     fn any_in_use(&self, descend: bool) -> bool {
         self.children().iter().any(|child| {
             let start = self.qword(child, w!("LastUsedTimeStart")).unwrap_or(0);
-            if start != 0 && self.qword(child, w!("LastUsedTimeStop")) == Some(0) {
+            if start != 0
+                && self.qword(child, w!("LastUsedTimeStop")) == Some(0)
+                && is_call_app(&String::from_utf16_lossy(&child[..child.len() - 1]))
+            {
                 return true;
             }
             descend
@@ -250,6 +343,19 @@ mod tests {
     #[test]
     fn reads_the_input_clock() {
         assert!(input_idle_ms().is_some());
+    }
+
+    #[test]
+    fn only_call_apps_count_as_capture() {
+        assert!(is_call_app("C:#Program Files#Zoom#bin#Zoom.exe"));
+        assert!(is_call_app(
+            "C:#Users#me#AppData#Local#Discord#app-1.0#Discord.exe"
+        ));
+        assert!(is_call_app("MicrosoftTeams_8wekyb3d8bbwe"));
+        assert!(!is_call_app("C:#Windows#System32#rundll32.exe"));
+        assert!(!is_call_app(
+            "C:#Program Files#Realtek#Audio#RtkAudUService64.exe"
+        ));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 .clock-idle {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   height: 100%;
   font-size: 13px;
   font-weight: 700;
@@ -32,4 +33,44 @@
   font-size: 12px;
   font-weight: 500;
   color: var(--text-2);
+}
+
+.clock-idle--call {
+  gap: 6px;
+}
+
+.clock-call-time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* A soft breathing dot: opacity only, on the compositor. */
+.clock-call-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff9f0a;
+  box-shadow: 0 0 6px rgba(255, 159, 10, 0.75);
+  animation: clock-breathe 2.4s ease-in-out infinite;
+}
+
+.clock-call-dot--camera {
+  background: #30d158;
+  box-shadow: 0 0 6px rgba(48, 209, 88, 0.75);
+}
+
+.clock-mic-off {
+  color: #ff6961;
+  margin-left: 2px;
+}
+
+@keyframes clock-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clock-call-dot {
+    animation: none;
+  }
 }

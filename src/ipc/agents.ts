@@ -129,7 +129,7 @@ export const decideAgent = (id: number, decision: AgentDecision, picked?: AgentP
 export const openAgentStep = (session: string, index: number) => invoke<void>("agents_open", { session, index });
 export const focusAgent = (id: string) => invoke<boolean>("agents_focus", { id });
 
-/** Claude Code has started and Quiera does not listen to it yet. */
+/** Claude Code has started and Ultimate Notch does not listen to it yet. */
 export function onAgentsOffer(callback: () => void): Promise<UnlistenFn> {
   return listen<string>("agents://offer", () => callback());
 }

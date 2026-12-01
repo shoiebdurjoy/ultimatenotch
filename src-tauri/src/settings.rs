@@ -86,6 +86,23 @@ pub struct General {
     pub language: Language,
     /// The island's size: everything in it scales together.
     pub island_size: IslandSize,
+    /// The island's colour.
+    pub theme: Theme,
+    /// Over a fullscreen game, a slim strip with the PC's load instead of hiding.
+    pub game_strip: bool,
+}
+
+/// The island's look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    /// True black, like the hardware notch.
+    #[default]
+    Black,
+    Graphite,
+    Midnight,
+    /// Frosted and translucent, with a sheen.
+    Glass,
 }
 
 /// How big the island is drawn.
@@ -135,6 +152,8 @@ impl Default for General {
             check_updates: true,
             language: Language::System,
             island_size: IslandSize::Default,
+            theme: Theme::Black,
+            game_strip: false,
         }
     }
 }
@@ -295,6 +314,9 @@ pub struct Peeks {
     pub bluetooth: bool,
     pub caps_lock: bool,
     pub volume: bool,
+    /// Ctrl+Alt+M mutes every microphone; the island shows the mute and
+    /// a call's timer.
+    pub mic: bool,
 }
 
 impl Default for Peeks {
@@ -305,6 +327,7 @@ impl Default for Peeks {
             bluetooth: true,
             caps_lock: true,
             volume: true,
+            mic: true,
         }
     }
 }
@@ -352,6 +375,10 @@ pub struct Companion {
     pub pet: Pet,
     /// Says each time another tenth of Claude's weekly limit is used.
     pub weekly_steps: bool,
+    /// PC health alerts: processor, memory and graphics load, in percent.
+    pub cpu_high: u32,
+    pub memory_high: u32,
+    pub gpu_high: u32,
 }
 
 /// The companion's pet. Free strings, so a newer pet or colour is kept, not dropped.
@@ -367,6 +394,10 @@ pub struct Pet {
     pub pill: String,
     /// "auto", "friend", "coach" or "jester".
     pub persona: String,
+    /// How often it moves on its own: "calm", "normal" or "lively".
+    pub tempo: String,
+    /// Speech bubbles in the card.
+    pub speech: bool,
 }
 
 impl Default for Pet {
@@ -377,6 +408,8 @@ impl Default for Pet {
             name: "Biscuit".into(),
             pill: "always".into(),
             persona: "auto".into(),
+            tempo: "normal".into(),
+            speech: true,
         }
     }
 }
@@ -409,6 +442,9 @@ impl Default for Companion {
             night_light: true,
             pet: Pet::default(),
             weekly_steps: true,
+            cpu_high: 90,
+            memory_high: 90,
+            gpu_high: 90,
         }
     }
 }
@@ -478,12 +514,19 @@ impl Settings {
         self.companion.distractions.retain(|w| !w.trim().is_empty());
         self.companion.distractions.truncate(30);
         self.companion.pet.name = self.companion.pet.name.chars().take(16).collect();
+        for high in [
+            &mut self.companion.cpu_high,
+            &mut self.companion.memory_high,
+            &mut self.companion.gpu_high,
+        ] {
+            *high = (*high).clamp(50, 100);
+        }
         self
     }
 }
 
 static SETTINGS: LazyLock<RwLock<Settings>> = LazyLock::new(RwLock::default);
-/// No settings file at start: Quiera's first launch, which the island
+/// No settings file at start: Ultimate Notch's first launch, which the island
 /// welcomes. The file is written when the welcome ends, so it is said once.
 static FIRST_LAUNCH: AtomicBool = AtomicBool::new(false);
 
@@ -548,7 +591,7 @@ pub fn open_window_at(app: &AppHandle, section: Option<&str>) {
         None => "settings.html".to_owned(),
     };
     let built = tauri::WebviewWindowBuilder::new(app, WINDOW, tauri::WebviewUrl::App(page.into()))
-        .title(crate::i18n::tr("Réglages de Quiera", "Quiera settings"))
+        .title(crate::i18n::tr("Réglages d'Ultimate Notch", "Ultimate Notch settings"))
         .inner_size(780.0, 560.0)
         .min_inner_size(680.0, 460.0)
         .theme(Some(tauri::Theme::Dark))

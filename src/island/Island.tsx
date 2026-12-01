@@ -7,6 +7,8 @@ import { benchRequested, runBench } from "../dev/bench";
 // Development only: loaded on demand, so neither it nor its CSS ships.
 const DebugPanel = import.meta.env.DEV ? lazy(() => import("../dev/DebugPanel").then((m) => ({ default: m.DebugPanel }))) : null;
 import { getFullscreen, onFullscreen } from "../ipc/system";
+import { setGameStrip } from "../ipc/game";
+import { GAME_STRIP_SIZE, GameStrip } from "../modules/game/GameStrip";
 import { BIRTH, MAX_ISLAND_HEIGHT, targetBox, targetFor, type ShellTarget, type Size } from "./geometry";
 import { IslandShell } from "./IslandShell";
 import { useMedia } from "../modules/media/store";
@@ -221,6 +223,11 @@ export function Island() {
   const systemReduced = useReducedMotion() ?? false;
   const motionSetting = settings.general.motion;
   const reducedMotion = motionSetting === "reduced" || (motionSetting === "system" && systemReduced);
+  const theme = settings.general.theme;
+  // The theme is a root attribute: CSS swaps colours, nothing re-renders.
+  useEffect(() => {
+    document.documentElement.dataset.islandTheme = theme;
+  }, [theme]);
   const [timeScale, setTimeScale] = useState(1);
   const [birth, setBirth] = useState(0);
   const [risen, setRisen] = useState(reducedMotion);
@@ -281,7 +288,13 @@ export function Island() {
       unlisten?.();
     };
   }, []);
-  const shown = forced ?? !(fullscreen && hideInFullscreen);
+  // Over a game, with the strip on: a slim strip of the PC's load that
+  // lets every click through, instead of hiding (unless shown by hand).
+  const gaming = fullscreen && settings.general.gameStrip && forced === null;
+  useEffect(() => {
+    setGameStrip(gaming).catch(() => {});
+  }, [gaming]);
+  const shown = gaming || (forced ?? !(fullscreen && hideInFullscreen));
   useEffect(() => dispatch({ type: "visibility", visible: shown }), [shown]);
   const shownRef = useRef(shown);
   shownRef.current = shown;
@@ -447,7 +460,7 @@ export function Island() {
     if (requestId !== null && peekId === AGENTS_PEEK) dispatch({ type: "peek.expire", id: AGENTS_PEEK });
   }, [requestId, peekId]);
 
-  // Claude Code started, and Quiera does not follow it yet: offer to, once.
+  // Claude Code started, and Ultimate Notch does not follow it yet: offer to, once.
   const [offer, setOffer] = useState<"ask" | "done" | "failed" | null>(null);
   useEffect(() => {
     let live = true;
@@ -478,7 +491,7 @@ export function Island() {
       .finally(() => controller.showPeek(AGENTS_OFFER_PEEK, AGENTS_OFFER_DONE_MS));
   };
 
-  const surface = surfaceOf(state);
+  const surface = gaming ? "idle" : surfaceOf(state);
   // What each tab holds: whether it is in the bar, and the bar's width.
   const tabCounts: Partial<Record<Tab, number>> = {
     shelf: shelfItems.length,
@@ -563,6 +576,7 @@ export function Island() {
   let size = mediaSize(surface, media.state, lyricsKind(lyrics));
   if (surface === "peek" && state.peek?.id.startsWith(SYSTEM_PEEK_PREFIX)) size = systemPeekSize(systemPeek);
   if (surface === "idle" && companion.idleSize) size = companion.idleSize;
+  if (gaming) size = GAME_STRIP_SIZE;
   if (surface === "launcher") size = launcherSize(launcherRows);
   if (surface === "activity" && welcoming) size = WELCOME_PILL_SIZE;
   if (surface === "activity" && timing) size = TIMER_ACTIVITY_SIZE;
@@ -623,7 +637,7 @@ export function Island() {
     },
     hasMedia,
     setLauncherRows,
-    companion.idle,
+    gaming ? <GameStrip /> : companion.idle,
     companion.notice,
     companion.card,
     companion.tools,

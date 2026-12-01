@@ -14,7 +14,7 @@ export interface UpdateStatus {
 
 export const getUpdateStatus = () => invoke<UpdateStatus>("updates_status");
 export const checkForUpdates = () => invoke<void>("updates_check");
-/** Downloads, verifies and installs: Quiera closes and comes back updated. */
+/** Downloads, verifies and installs: Ultimate Notch closes and comes back updated. */
 export const installUpdate = () => invoke<void>("updates_install");
 
 export function onUpdateStatus(callback: (status: UpdateStatus) => void): Promise<UnlistenFn> {

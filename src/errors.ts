@@ -1,5 +1,5 @@
 /**
- * The interface's errors, sent to Quiera's log: a crash shows there instead
+ * The interface's errors, sent to Ultimate Notch's log: a crash shows there instead
  * of a frozen island nobody can explain.
  */
 import { invoke } from "@tauri-apps/api/core";

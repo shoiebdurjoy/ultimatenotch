@@ -32,6 +32,8 @@ const THUMB_SIZE: u32 = 160;
 pub enum ClipContent {
     Text(String),
     Image(Rgba),
+    /// Files copied in Explorer.
+    Files(Vec<std::path::PathBuf>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -40,6 +42,7 @@ pub enum ClipKind {
     Text,
     Link,
     Image,
+    Files,
 }
 
 /// Mirrors `ClipItem` in `src/ipc/clipboard.ts`.
@@ -61,6 +64,7 @@ pub struct ClipItem {
 
 enum Data {
     Text(String),
+    Files(Vec<std::path::PathBuf>),
     Image { png: Vec<u8>, thumb: Vec<u8> },
 }
 
@@ -224,7 +228,7 @@ fn decode_png(bytes: &[u8]) -> Option<Rgba> {
         .ok()?;
     let mut pixels = vec![0; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut pixels).ok()?;
-    // Quiera wrote it: straight 8-bit RGBA.
+    // Ultimate Notch wrote it: straight 8-bit RGBA.
     (info.color_type == png::ColorType::Rgba && info.bit_depth == png::BitDepth::Eight).then(|| {
         Rgba {
             width: info.width,
@@ -237,6 +241,19 @@ fn decode_png(bytes: &[u8]) -> Option<Rgba> {
 fn changed(app: &AppHandle) {
     if let Err(e) = app.emit(CHANGED_EVENT, history().items()) {
         log::warn!("could not send the clipboard history: {e}");
+    }
+}
+
+/// "report.pdf", or "report.pdf + 2 more".
+pub fn files_preview(files: &[std::path::PathBuf]) -> String {
+    let name = |f: &std::path::PathBuf| {
+        f.file_name()
+            .map_or_else(|| f.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned())
+    };
+    match files {
+        [] => String::new(),
+        [one] => name(one),
+        [first, rest @ ..] => format!("{} + {} more", name(first), rest.len()),
     }
 }
 
@@ -264,6 +281,17 @@ fn prepare(content: ClipContent, now: u64) -> Option<(u64, ClipItem, Data)> {
                 None => (ClipKind::Text, one_line(&text, PREVIEW_CHARS)),
             };
             Some((key, blank(kind, preview, host, None), Data::Text(text)))
+        }
+        ClipContent::Files(files) => {
+            if files.is_empty() {
+                return None;
+            }
+            let joined: Vec<u8> = files
+                .iter()
+                .flat_map(|f| f.to_string_lossy().into_owned().into_bytes())
+                .collect();
+            let key = key_of(&joined, (1, files.len() as u32));
+            Some((key, blank(ClipKind::Files, files_preview(&files), None, None), Data::Files(files)))
         }
         ClipContent::Image(image) => {
             let key = key_of(&image.pixels, (image.width, image.height));
@@ -336,6 +364,7 @@ pub fn clipboard_copy(app: AppHandle, id: u32) -> Result<(), String> {
         let entry = history.get(id).ok_or("no such item")?;
         match &entry.data {
             Data::Text(text) => ClipContent::Text(text.clone()),
+            Data::Files(files) => ClipContent::Files(files.clone()),
             Data::Image { png, .. } => {
                 ClipContent::Image(decode_png(png).ok_or("unreadable image")?)
             }
@@ -374,7 +403,7 @@ pub fn serve_thumbnail(path: &str) -> Response<Vec<u8>> {
         .and_then(|id| id.parse().ok());
     let png = id.and_then(|id| match &history().get(id)?.data {
         Data::Image { thumb, .. } => Some(thumb.clone()),
-        Data::Text(_) => None,
+        Data::Text(_) | Data::Files(_) => None,
     });
     let response = match png {
         Some(png) => Response::builder()
@@ -458,6 +487,17 @@ mod tests {
         assert_eq!(previews(&h), ["b"]);
         h.remove(b);
         assert!(h.items().is_empty());
+    }
+
+    #[test]
+    fn file_copies_name_the_first_and_count_the_rest() {
+        use std::path::PathBuf;
+        assert_eq!(files_preview(&[PathBuf::from(r"C:\a\report.pdf")]), "report.pdf");
+        let many = [PathBuf::from(r"C:\a\x.png"), PathBuf::from(r"C:\a\y.png"), PathBuf::from(r"C:\a\z.png")];
+        assert_eq!(files_preview(&many), "x.png + 2 more");
+        let (_, item, _) = prepare(ClipContent::Files(many.to_vec()), 5).unwrap();
+        assert_eq!(item.kind, ClipKind::Files);
+        assert!(prepare(ClipContent::Files(Vec::new()), 5).is_none());
     }
 
     #[test]

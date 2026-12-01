@@ -73,6 +73,12 @@ export function IslandShell({
       onClick={onPress}
     >
       <svg className="island-svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="island-sheen" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="var(--island-sheen-top)" />
+            <stop offset="1" stopColor="var(--island-sheen-bottom)" />
+          </linearGradient>
+        </defs>
         <motion.g style={{ opacity: fill }}>
           <motion.path d={body} />
           <motion.path d={leftFlarePath()} style={{ opacity: flares }} />

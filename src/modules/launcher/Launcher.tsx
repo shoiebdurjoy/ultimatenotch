@@ -141,7 +141,7 @@ function Row({ result, selected, copied, agentMissing = false }: { result: Resul
             <GearIcon />
           </span>
           <span className="launch-title">{t.settings}</span>
-          <span className="launch-hint">{selected ? t.open : "Quiera"}</span>
+          <span className="launch-hint">{selected ? t.open : "Ultimate Notch"}</span>
         </>
       );
     case "reminder":
@@ -285,7 +285,7 @@ export function Launcher({ onRows }: { onRows(rows: number): void }) {
           .catch(ignore);
         break;
       case "reminder":
-        addReminder(result.text, result.at)
+        addReminder(result.text, result.at, result.repeat)
           .then(() => closeLauncher(true))
           .catch(ignore);
         break;

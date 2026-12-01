@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 const FILE: &str = "companion-history.json";
-const KEEP_DAYS: usize = 70;
+/// Two months of days; older ones are deleted on their own.
+const KEEP_DAYS: usize = 60;
 /// Apps kept per day; the rest add up under "other".
 const MAX_APPS: usize = 12;
 const OTHER: &str = "other";
@@ -193,6 +194,15 @@ pub fn nudge_answered(date: &str, done: bool) {
         day.nudges_snoozed += 1;
     }
     DIRTY.store(true, Ordering::Release);
+}
+
+/// Today's saved totals (focus ms, breaks, focus sessions), to carry them
+/// across a restart instead of starting the day again from zero.
+pub fn totals(date: &str) -> Option<(u64, u32, u32)> {
+    let all = DAYS.lock().ok()?;
+    all.iter()
+        .find(|d| d.date == date)
+        .map(|d| (d.focus_ms, d.breaks, d.focus_sessions))
 }
 
 /// The last `count` days, oldest first.

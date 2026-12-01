@@ -16,7 +16,7 @@ use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
     AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IAudioSessionControl2,
     IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
-    eCommunications, eConsole, eMultimedia, eRender,
+    eCapture, eCommunications, eConsole, eMultimedia, eRender,
 };
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
@@ -267,6 +267,44 @@ pub fn set_master_mute(muted: bool) -> Result<(), String> {
     let volume = master_volume().ok_or("no output")?;
     // SAFETY: a plain COM setter.
     unsafe { volume.SetMute(muted, std::ptr::null()) }.map_err(|e| e.to_string())
+}
+
+// ---- Microphone ---------------------------------------------------------
+
+/// Whether the default microphone is muted; None without a microphone.
+pub fn mic_muted() -> Option<bool> {
+    com();
+    // SAFETY: plain COM getters on the default capture endpoint.
+    unsafe {
+        let device = enumerator().ok()?.GetDefaultAudioEndpoint(eCapture, eConsole).ok()?;
+        let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None).ok()?;
+        Some(volume.GetMute().ok()?.as_bool())
+    }
+}
+
+/// Mutes or unmutes every active microphone, so no app can still hear
+/// through a second one (a headset and a webcam). Ok when at least one
+/// changed.
+pub fn set_mic_mute(muted: bool) -> Result<(), String> {
+    com();
+    let enumerator = enumerator().map_err(|e| e.to_string())?;
+    // SAFETY: plain COM enumeration and setters.
+    unsafe {
+        let list = enumerator
+            .EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)
+            .map_err(|e| e.to_string())?;
+        let mut changed = 0;
+        for i in 0..list.GetCount().unwrap_or(0) {
+            let Ok(device) = list.Item(i) else { continue };
+            let Ok(volume) = device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) else {
+                continue;
+            };
+            if volume.SetMute(muted, std::ptr::null()).is_ok() {
+                changed += 1;
+            }
+        }
+        if changed == 0 { Err("no microphone".into()) } else { Ok(()) }
+    }
 }
 
 // ---- Apps ---------------------------------------------------------------

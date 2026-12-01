@@ -22,6 +22,43 @@ pub struct Reminder {
     pub text: String,
     /// When it is due (ms since 1970).
     pub at: u64,
+    /// Comes back after it fires; absent in files from older versions.
+    #[serde(default)]
+    pub repeat: Repeat,
+}
+
+/// How a reminder comes back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Repeat {
+    #[default]
+    None,
+    Daily,
+    /// Monday to Friday.
+    Weekdays,
+    Weekly,
+}
+
+/// The next time a repeating reminder is due after `now`, at the same
+/// local time of day; None when it does not repeat.
+pub fn next_at(at: u64, repeat: Repeat, now: u64) -> Option<u64> {
+    use chrono::{Datelike, Duration, Local, TimeZone, Weekday};
+    let step = match repeat {
+        Repeat::None => return None,
+        Repeat::Daily | Repeat::Weekdays => Duration::days(1),
+        Repeat::Weekly => Duration::weeks(1),
+    };
+    let mut next = Local.timestamp_millis_opt(at as i64).single()?;
+    // Bounded: a reminder missed for years still settles in a few steps
+    // per year skipped (at most ~400 for daily over a year).
+    for _ in 0..2000 {
+        next += step;
+        let weekend = matches!(next.weekday(), Weekday::Sat | Weekday::Sun);
+        if next.timestamp_millis() as u64 > now && !(repeat == Repeat::Weekdays && weekend) {
+            return Some(next.timestamp_millis() as u64);
+        }
+    }
+    None
 }
 
 static LIST: Mutex<Vec<Reminder>> = Mutex::new(Vec::new());
@@ -72,7 +109,14 @@ pub fn take_due(app: &AppHandle, now: u64) -> Vec<Reminder> {
     if !guard.iter().any(|r| r.at <= now) {
         return Vec::new();
     }
-    let (due, rest) = split_due(std::mem::take(&mut *guard), now);
+    let (due, mut rest) = split_due(std::mem::take(&mut *guard), now);
+    // Repeating ones come back at their next time.
+    for r in &due {
+        if let Some(at) = next_at(r.at, r.repeat, now) {
+            rest.push(Reminder { at, ..r.clone() });
+        }
+    }
+    rest.sort_by_key(|r| r.at);
     *guard = rest;
     if let Err(e) = save(app, &guard) {
         log::warn!("could not save the reminders: {e}");
@@ -86,7 +130,18 @@ pub fn next_due() -> Option<u64> {
 }
 
 /// Adds one; the list it makes, soonest first.
+#[cfg(test)]
 fn add(all: &mut Vec<Reminder>, text: &str, at: u64, now: u64) -> Result<(), String> {
+    add_repeating(all, text, at, Repeat::None, now)
+}
+
+fn add_repeating(
+    all: &mut Vec<Reminder>,
+    text: &str,
+    at: u64,
+    repeat: Repeat,
+    now: u64,
+) -> Result<(), String> {
     let text: String = text.trim().chars().take(MAX_TEXT_CHARS).collect();
     if text.is_empty() {
         return Err("a reminder needs some words".into());
@@ -95,7 +150,7 @@ fn add(all: &mut Vec<Reminder>, text: &str, at: u64, now: u64) -> Result<(), Str
         return Err("too many reminders".into());
     }
     let id = all.iter().map(|r| r.id).max().unwrap_or(0).max(now) + 1;
-    all.push(Reminder { id, text, at });
+    all.push(Reminder { id, text, at, repeat });
     all.sort_by_key(|r| r.at);
     Ok(())
 }
@@ -110,12 +165,13 @@ pub async fn companion_remind(
     app: AppHandle,
     text: String,
     at: u64,
+    repeat: Option<Repeat>,
 ) -> Result<Vec<Reminder>, String> {
     // Saved under the lock: a fired reminder or another change is never
     // overwritten by an older copy of the list.
     let snapshot = {
         let mut guard = list();
-        add(&mut guard, &text, at, super::now_ms())?;
+        add_repeating(&mut guard, &text, at, repeat.unwrap_or_default(), super::now_ms())?;
         save(&app, &guard)?;
         guard.clone()
     };
@@ -140,7 +196,28 @@ mod tests {
             id,
             text: format!("r{id}"),
             at,
+            repeat: Repeat::None,
         }
+    }
+
+    #[test]
+    fn repeating_reminders_come_back_at_the_same_time() {
+        use chrono::{Datelike, Local, TimeZone, Weekday};
+        // A Friday at 09:00 local.
+        let friday = Local.with_ymd_and_hms(2026, 11, 27, 9, 0, 0).unwrap();
+        let at = friday.timestamp_millis() as u64;
+        let next = |repeat| {
+            let ms = next_at(at, repeat, at).unwrap();
+            Local.timestamp_millis_opt(ms as i64).unwrap()
+        };
+        assert_eq!(next(Repeat::Daily).weekday(), Weekday::Sat);
+        assert_eq!(next(Repeat::Weekdays).weekday(), Weekday::Mon, "skips the weekend");
+        assert_eq!(next(Repeat::Weekly).weekday(), Weekday::Fri);
+        assert_eq!(next(Repeat::Daily).format("%H:%M").to_string(), "09:00");
+        assert_eq!(next_at(at, Repeat::None, at), None);
+        // Missed for a month: the next one is still ahead of now.
+        let later = at + 30 * 86_400_000;
+        assert!(next_at(at, Repeat::Daily, later).unwrap() > later);
     }
 
     #[test]

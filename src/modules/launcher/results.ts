@@ -6,7 +6,7 @@ import { normalize, rank } from "./search";
 
 export type Result =
   | { kind: "timer"; id: string; ms: number; pomodoro: boolean }
-  | { kind: "reminder"; id: string; text: string; at: number }
+  | { kind: "reminder"; id: string; text: string; at: number; repeat: import("../../ipc/companion").Repeat }
   | { kind: "calc"; id: string; value: number }
   | { kind: "app"; id: string; app: LauncherApp }
   | { kind: "file"; id: string; file: FileHit }
@@ -14,10 +14,10 @@ export type Result =
   | { kind: "agent"; id: string; agent: "claude" | "codex"; task: string }
   | { kind: "settings"; id: string };
 
-/** Words that open Quiera's own settings. */
+/** Words that open Ultimate Notch's own settings. */
 const SETTINGS_WORDS = ["reglages", "parametres", "settings", "preferences", "quiera"];
 
-/** Whether the query asks for Quiera's settings ("régl", "paramètres"…). */
+/** Whether the query asks for Ultimate Notch's settings ("régl", "paramètres"…). */
 export function asksForSettings(query: string): boolean {
   const q = normalize(query).trim();
   return q.length >= 3 && SETTINGS_WORDS.some((word) => word.startsWith(q) || q.startsWith(word));

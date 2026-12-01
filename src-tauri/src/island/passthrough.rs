@@ -193,6 +193,32 @@ static SHAPE: LazyLock<Mutex<Shape>> = LazyLock::new(Mutex::default);
 static GATE: LazyLock<Mutex<Gate>> = LazyLock::new(Mutex::default);
 /// The interface wants clicks to go through (the island is closed).
 static WANTED: AtomicBool = AtomicBool::new(false);
+/// A game holds the screen: every click goes through, the island never takes the pointer.
+static GHOST: AtomicBool = AtomicBool::new(false);
+/// The pointer thread, parked while nothing needs it.
+static POINTER_THREAD: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
+
+/// Wakes the pointer thread when it has work again.
+fn wake_pointer() {
+    if let Some(t) = POINTER_THREAD.get() {
+        t.unpark();
+    }
+}
+
+/// While a game holds the screen, clicks always go through; after, the
+/// interface's last wish applies again.
+pub fn set_ghost(on: bool) {
+    GHOST.store(on, Ordering::Relaxed);
+    if on {
+        platform::set_island_click_through(true);
+    } else {
+        let wanted = WANTED.load(Ordering::Relaxed);
+        platform::set_island_click_through(wanted);
+        if wanted {
+            wake_pointer();
+        }
+    }
+}
 
 pub fn remember_origin(x: i32, y: i32) {
     SHAPE.lock().unwrap_or_else(|e| e.into_inner()).origin = (x, y);
@@ -218,10 +244,13 @@ pub fn start(app: &AppHandle) {
         .name("quiera-pointer".into())
         .spawn(move || {
             loop {
-                std::thread::sleep(EVERY);
-                if !WANTED.load(Ordering::Relaxed) {
+                // Asleep while the island is open, or a game holds the
+                // screen: no reads at 60 Hz for nothing.
+                if !WANTED.load(Ordering::Relaxed) || GHOST.load(Ordering::Relaxed) {
+                    std::thread::park();
                     continue;
                 }
+                std::thread::sleep(EVERY);
                 let Some((at, down, inside)) = pointer_inside() else {
                     continue;
                 };
@@ -246,8 +275,11 @@ pub fn start(app: &AppHandle) {
                 }
             }
         });
-    if let Err(e) = spawned {
-        log::error!("could not start the pointer watch: {e}");
+    match spawned {
+        Ok(handle) => {
+            let _ = POINTER_THREAD.set(handle.thread().clone());
+        }
+        Err(e) => log::error!("could not start the pointer watch: {e}"),
     }
 }
 
@@ -255,9 +287,13 @@ pub fn start(app: &AppHandle) {
 #[tauri::command]
 pub fn island_pass_through(on: bool) {
     WANTED.store(on, Ordering::Relaxed);
+    if GHOST.load(Ordering::Relaxed) {
+        return;
+    }
     if on {
         let inside = pointer_inside().is_some_and(|(_, _, inside)| inside);
         GATE.lock().unwrap_or_else(|e| e.into_inner()).reset(inside);
+        wake_pointer();
     }
     platform::set_island_click_through(on);
 }

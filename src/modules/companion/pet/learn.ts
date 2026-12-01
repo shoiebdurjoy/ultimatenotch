@@ -20,8 +20,8 @@ export interface Learned {
   lateNights: number;
 }
 
-/** Below this, it keeps quiet about patterns: three days are not a habit. */
-const MIN_DAYS = 3;
+/** Below this, it keeps quiet about patterns: fifteen days make a habit. */
+export const MIN_DAYS = 15;
 const LATE_MS = 15 * 60_000;
 
 export function learn(history: readonly CompanionDay[]): Learned {

@@ -55,7 +55,7 @@ function Row({ item, now }: { item: NotificationItem; now: number }) {
   return (
     <motion.div
       layout
-      className="notif-row"
+      className={`notif-row ${item.gone ? "notif-row--gone" : ""}`}
       initial={{ opacity: 0, y: -6 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, x: 24 }}
@@ -130,9 +130,18 @@ export function NotificationsView() {
       </div>
       <div className="notif-list">
         <AnimatePresence initial={false}>
-          {items.map((item) => (
-            <Row key={item.id} item={item} now={now} />
-          ))}
+          {items.flatMap((item, i) => {
+            const row = <Row key={item.id} item={item} now={now} />;
+            // History starts after the live ones: a quiet divider.
+            return item.gone && (i === 0 || !items[i - 1].gone) && i > 0
+              ? [
+                  <motion.div key="earlier" layout className="notif-earlier" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                    {t.earlier}
+                  </motion.div>,
+                  row,
+                ]
+              : [row];
+          })}
         </AnimatePresence>
       </div>
     </div>

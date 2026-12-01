@@ -4,9 +4,7 @@
 
 use serde::Serialize;
 
-const CPU_HIGH: u64 = 90;
 const CPU_LASTING_MS: u64 = 2 * 60_000;
-const MEMORY_HIGH: u32 = 90;
 const MEMORY_LASTING_MS: u64 = 60_000;
 const DISK_LOW_BYTES: u64 = 10 * 1024 * 1024 * 1024;
 /// The drive is read this often, not every tick.
@@ -20,6 +18,7 @@ pub enum HealthKind {
     Cpu,
     Memory,
     Disk,
+    Gpu,
 }
 
 /// Mirrors `CompanionHealth` in `src/ipc/companion.ts`.
@@ -36,7 +35,8 @@ pub struct Health {
     cpu_times: Option<(u64, u64)>,
     cpu_high_since: Option<u64>,
     memory_high_since: Option<u64>,
-    said: [u64; 3],
+    gpu_high_since: Option<u64>,
+    said: [u64; 4],
     disk_read_at: u64,
 }
 
@@ -60,7 +60,7 @@ impl Health {
     }
 
     /// The processor's cumulative (idle, total) times.
-    pub fn cpu(&mut self, now: u64, times: (u64, u64)) -> Option<HealthAlert> {
+    pub fn cpu(&mut self, now: u64, times: (u64, u64), high: u32) -> Option<HealthAlert> {
         let previous = self.cpu_times.replace(times)?;
         let total = times.1.saturating_sub(previous.1);
         if total == 0 {
@@ -68,7 +68,7 @@ impl Health {
         }
         let idle = times.0.saturating_sub(previous.0).min(total);
         let busy = 100 - idle * 100 / total;
-        if busy < CPU_HIGH {
+        if busy < u64::from(high) {
             self.cpu_high_since = None;
             return None;
         }
@@ -80,8 +80,8 @@ impl Health {
     }
 
     /// Memory in use, in percent.
-    pub fn memory(&mut self, now: u64, load: u32) -> Option<HealthAlert> {
-        if load < MEMORY_HIGH {
+    pub fn memory(&mut self, now: u64, load: u32, high: u32) -> Option<HealthAlert> {
+        if load < high {
             self.memory_high_since = None;
             return None;
         }
@@ -90,6 +90,19 @@ impl Health {
             return None;
         }
         self.say(HealthKind::Memory, u64::from(load), now)
+    }
+
+    /// Graphics load in percent: said when it stays high as long as the processor's.
+    pub fn gpu(&mut self, now: u64, load: u32, high: u32) -> Option<HealthAlert> {
+        if load < high {
+            self.gpu_high_since = None;
+            return None;
+        }
+        let since = *self.gpu_high_since.get_or_insert(now);
+        if now.saturating_sub(since) < CPU_LASTING_MS {
+            return None;
+        }
+        self.say(HealthKind::Gpu, u64::from(load), now)
     }
 
     /// Whether the drive is due for a look.
@@ -122,7 +135,7 @@ mod tests {
         for i in 0..20u64 {
             idle += 2;
             total += 100;
-            if let Some(a) = h.cpu(i * 20 * S, (idle, total)) {
+            if let Some(a) = h.cpu(i * 20 * S, (idle, total), 90) {
                 said.push((i, a.value));
             }
         }
@@ -134,18 +147,28 @@ mod tests {
     #[test]
     fn a_calm_moment_resets_the_processor_watch() {
         let mut h = Health::default();
-        h.cpu(0, (0, 0));
-        h.cpu(60 * S, (2, 100));
-        h.cpu(100 * S, (90, 200));
-        assert_eq!(h.cpu(130 * S, (92, 300)), None);
+        h.cpu(0, (0, 0), 90);
+        h.cpu(60 * S, (2, 100), 90);
+        h.cpu(100 * S, (90, 200), 90);
+        assert_eq!(h.cpu(130 * S, (92, 300), 90), None);
+    }
+
+    #[test]
+    fn graphics_load_is_said_when_it_lasts() {
+        let mut h = Health::default();
+        assert_eq!(h.gpu(0, 97, 90), None);
+        assert_eq!(h.gpu(60 * S, 50, 90), None);
+        assert_eq!(h.gpu(70 * S, 97, 90), None);
+        assert_eq!(h.gpu(200 * S, 97, 90).map(|a| a.value), Some(97));
+        assert_eq!(h.gpu(260 * S, 97, 90), None);
     }
 
     #[test]
     fn memory_and_disk() {
         let mut h = Health::default();
-        assert_eq!(h.memory(0, 95), None);
-        assert_eq!(h.memory(61 * S, 95).map(|a| a.value), Some(95));
-        assert_eq!(h.memory(120 * S, 95), None);
+        assert_eq!(h.memory(0, 95, 90), None);
+        assert_eq!(h.memory(61 * S, 95, 90).map(|a| a.value), Some(95));
+        assert_eq!(h.memory(120 * S, 95, 90), None);
         assert!(h.disk_due(DISK_EVERY_MS));
         assert_eq!(
             h.disk(DISK_EVERY_MS, 8 * 1024 * 1024 * 1024)

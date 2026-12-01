@@ -213,3 +213,43 @@
   font-weight: 600;
   text-align: center;
 }
+
+/* ---- Filters: a sliding highlight (one shared layout element) ---- */
+
+.clip-filters {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.clip-filter {
+  position: relative;
+  height: 22px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  color: rgba(255, 255, 255, 0.5);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 180ms ease;
+}
+
+.clip-filter:hover,
+.clip-filter--on {
+  color: #fff;
+}
+
+.clip-filter-bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.clip-filter-label {
+  position: relative;
+}

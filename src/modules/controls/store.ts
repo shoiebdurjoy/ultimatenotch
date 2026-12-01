@@ -5,11 +5,13 @@
  * pointer each time it is read.
  */
 import { useEffect, useSyncExternalStore } from "react";
-import { getControls, type Controls } from "../../ipc/controls";
+import { getControls, getScreen, type Controls, type Screen } from "../../ipc/controls";
 
 const POLL_MS = 1500;
 
 let state: Controls | null = null;
+/** Screen and power: read when the panel opens only (DDC/CI is slow). */
+let screen: Screen | null = null;
 /** Whether the output list is unfolded (the panel makes room for it). */
 let outputsOpen = false;
 const listeners = new Set<() => void>();
@@ -33,6 +35,26 @@ export function refreshControls(): void {
     .catch(() => {});
 }
 
+export function refreshScreen(): void {
+  getScreen()
+    .then((next) => {
+      screen = next;
+      publish();
+    })
+    .catch(() => {});
+}
+
+/** Shows a change at once, before the system confirms it. */
+export function patchScreen(change: Partial<Screen>): void {
+  if (!screen) return;
+  screen = { ...screen, ...change };
+  publish();
+}
+
+export function useScreen(): Screen | null {
+  return useSyncExternalStore(subscribe, () => screen);
+}
+
 export function setOutputsOpen(open: boolean): void {
   outputsOpen = open;
   publish();
@@ -54,7 +76,10 @@ export function useOutputsOpen(): boolean {
 /** Reads once when `open` turns on, and keeps reading while `polling`. */
 export function useControlsRefresh(open: boolean, polling: boolean): void {
   useEffect(() => {
-    if (open) refreshControls();
+    if (open) {
+      refreshControls();
+      refreshScreen();
+    }
     else setOutputsOpen(false);
   }, [open]);
   useEffect(() => {

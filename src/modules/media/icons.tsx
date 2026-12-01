@@ -1,5 +1,5 @@
 /**
- * Media glyphs drawn for Quiera: filled, rounded, optically centred.
+ * Media glyphs drawn for Ultimate Notch: filled, rounded, optically centred.
  * (Bloom's are Apple SF Symbols, whose licence limits them to Apple
  * platforms, so none are reused.)
  */

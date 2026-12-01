@@ -26,6 +26,26 @@ pub enum RadioKind {
     Bluetooth,
 }
 
+/// Windows' power mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PowerMode {
+    Efficiency,
+    Balanced,
+    Performance,
+}
+
+/// Mirrors `Screen` in `src/ipc/controls.ts`: read when the tab opens,
+/// apart from the audio, as DDC/CI can take a moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Screen {
+    /// None when no monitor lets software change it.
+    pub brightness: Option<u8>,
+    pub warmth: u8,
+    pub power: Option<PowerMode>,
+}
+
 /// What the platform reads.
 pub struct RawControls {
     pub radios: Vec<(RadioKind, bool)>,
@@ -226,6 +246,37 @@ pub async fn controls_set_app_volume(key: String, level: u8) -> Result<(), Strin
 #[tauri::command]
 pub async fn controls_set_app_mute(key: String, muted: bool) -> Result<(), String> {
     platform::set_app_mute(&app_path(&key)?, muted)
+}
+
+#[tauri::command]
+pub async fn controls_screen() -> Screen {
+    Screen {
+        brightness: platform::brightness(),
+        warmth: platform::warmth(),
+        power: platform::power_mode(),
+    }
+}
+
+#[tauri::command]
+pub async fn controls_set_brightness(level: u8) -> Result<(), String> {
+    platform::set_brightness(level)
+}
+
+#[tauri::command]
+pub async fn controls_set_warmth(level: u8) -> Result<(), String> {
+    platform::set_warmth(level)
+}
+
+#[tauri::command]
+pub async fn controls_set_power(mode: PowerMode) -> Result<(), String> {
+    platform::set_power_mode(mode)
+}
+
+/// Gives the screen its normal colours back (on quit).
+pub fn reset_warmth() {
+    if platform::warmth() != 0 {
+        let _ = platform::set_warmth(0);
+    }
 }
 
 /// Serves an app's icon (`/<key>`), read from the shell once per app.
