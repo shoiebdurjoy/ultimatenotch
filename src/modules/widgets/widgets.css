@@ -1,0 +1,242 @@
+.wg {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  height: 100%;
+  padding: 4px 16px 14px;
+}
+
+.wg-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wg-left {
+  gap: 8px;
+}
+
+.wg-card {
+  box-sizing: border-box;
+  border-radius: 16px;
+  corner-shape: squircle;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 9px 12px;
+}
+
+.wg-clocks {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wg-clock {
+  display: flex;
+  flex-direction: column;
+}
+
+.wg-big {
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.wg-small {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 11px;
+  font-weight: 560;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wg-hint,
+.wg-empty {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 11.5px;
+}
+
+.wg-empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 0 20px;
+  text-align: center;
+}
+
+.wg-weather {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wg-glyph {
+  font-size: 24px;
+}
+
+.wg-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wg-bar {
+  display: grid;
+  grid-template-columns: 32px 1fr 26px;
+  align-items: center;
+  gap: 8px;
+}
+
+.wg-track {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.wg-fill {
+  display: block;
+  height: 100%;
+  background: #fff;
+  border-radius: 3px;
+  transform-origin: left;
+}
+
+.wg-num {
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.wg-todos {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.wg-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.wg-input:focus {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.wg-todo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to bottom, #000 85%, transparent);
+}
+
+.wg-todo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wg-todo:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.wg-check {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.45);
+  transition: background-color 200ms ease, box-shadow 200ms ease;
+}
+
+.wg-todo--done .wg-check {
+  background: #30d158;
+  box-shadow: none;
+}
+
+.wg-todo-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: opacity 200ms ease;
+}
+
+.wg-todo--done .wg-todo-text {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+/* ---- Web ---- */
+
+.web-grid {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  height: 100%;
+  padding: 4px 16px 14px;
+  align-content: start;
+}
+
+.web-site {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.web-site:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.web-tile {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: linear-gradient(160deg, #5e5ce6, #0a84ff);
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.web-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

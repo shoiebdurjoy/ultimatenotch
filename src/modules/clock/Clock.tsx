@@ -4,6 +4,7 @@ import { formatClock, formatDay, msUntilNextMinute } from "./time";
 import { localeOf, resolveLang } from "../../i18n";
 import { useSettings } from "../../settings/store";
 import { callLength, useMic } from "../mic/store";
+import { useObs } from "../stream/obs";
 import "./clock.css";
 
 /** The open panel when nothing plays: time and date. */
@@ -52,13 +53,18 @@ export function IdleClock() {
   const now = useNow();
   const locale = useLocale();
   const mic = useMic();
-  const call = mic.since !== null;
+  const obs = useObs();
+  // OBS recording or live comes first: it is what you must not forget.
+  const rec = obs.recording ?? obs.streaming;
+  const since = rec ?? mic.since;
+  const call = since !== null;
   const tick = useSecondTick(call);
   return (
     <div className={`clock-idle ${call ? "clock-idle--call" : ""}`}>
-      {call && <span className={`clock-call-dot ${mic.camera ? "clock-call-dot--camera" : ""}`} aria-hidden="true" />}
+      {call && <span className={`clock-call-dot ${rec !== null ? "clock-call-dot--rec" : mic.camera ? "clock-call-dot--camera" : ""}`} aria-hidden="true" />}
+      {rec !== null && <span className="clock-rec">{obs.recording !== null ? "REC" : "LIVE"}</span>}
       {call ? (
-        <span className="clock-call-time">{callLength(tick - (mic.since ?? tick))}</span>
+        <span className="clock-call-time">{callLength(tick - (since ?? tick))}</span>
       ) : (
         <time dateTime={now.toISOString()}>{formatClock(now, locale)}</time>
       )}

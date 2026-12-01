@@ -50,6 +50,8 @@ export interface Settings {
     theme: Theme;
     /** Over a fullscreen game: a slim strip with the PC's load instead of hiding. */
     gameStrip: boolean;
+    /** Where along the top edge the island sits. */
+    position: "left" | "center" | "right";
     /** Looks for a new version now and then. */
     checkUpdates: boolean;
     language: Language;
@@ -68,6 +70,8 @@ export interface Settings {
   clipboard: { enabled: boolean };
   peeks: { power: boolean; audioDevice: boolean; bluetooth: boolean; capsLock: boolean; volume: boolean; mic: boolean };
   shelf: { keep: boolean };
+  /** The Widgets and Web tabs. */
+  widgets: { clocks: string[]; city: { name: string; lat: number; lon: number } | null; sites: { name: string; url: string }[]; twitch: string; youtube: string; obs: { enabled: boolean; port: number; password: string }; wallpaper: string; dock: boolean; hideTaskbar: boolean; dockApps: string[] };
   /** The desktop companion: an orb in the resting pill whose mood follows what happens. */
   companion: { enabled: boolean; nudges: boolean; nudgeMinutes: number; network: boolean; agentReminders: boolean; usageAlerts: boolean; greetings: boolean; summaries: boolean; bedtime: number | null; health: boolean; appCheck: boolean; appCheckMinutes: number; distractions: string[]; nightLight: boolean; pet: PetSettings; weeklySteps: boolean; cpuHigh: number; memoryHigh: number; gpuHigh: number };
 }
@@ -85,7 +89,7 @@ export interface Monitor {
 /** The defaults, as the backend has them, until it answers. */
 export const DEFAULT_SETTINGS: Settings = {
   version: 1,
-  general: { startWithWindows: false, screen: null, hideInFullscreen: true, openOnHover: true, passThrough: true, islandShortcut: { ctrl: true, alt: true, shift: false, win: false, key: 0x49, label: "Ctrl+Alt+I", double: false }, motion: "system", checkUpdates: true, language: "system", islandSize: "default", theme: "black", gameStrip: false },
+  general: { startWithWindows: false, screen: null, hideInFullscreen: true, openOnHover: true, passThrough: true, islandShortcut: { ctrl: true, alt: true, shift: false, win: false, key: 0x49, label: "Ctrl+Alt+I", double: false }, motion: "system", checkUpdates: true, language: "system", islandSize: "default", theme: "black", gameStrip: false, position: "center" },
   tabs: { order: [], hidden: [] },
   calendar: { links: [], remindMinutes: 10 },
   agents: { approve: true, claudeAsked: false, usage: true, sound: true },
@@ -95,6 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clipboard: { enabled: true },
   peeks: { power: true, audioDevice: true, bluetooth: true, capsLock: true, volume: true, mic: true },
   shelf: { keep: false },
+  widgets: { clocks: [], city: null, sites: [], twitch: "", youtube: "", obs: { enabled: false, port: 4455, password: "" }, wallpaper: "", dock: false, hideTaskbar: false, dockApps: ["File Explorer", "Google Chrome", "Microsoft Edge", "Visual Studio Code", "Claude", "Settings"] },
   companion: { enabled: false, nudges: true, nudgeMinutes: 60, network: true, agentReminders: true, usageAlerts: true, greetings: true, summaries: true, bedtime: null, health: true, appCheck: true, appCheckMinutes: 45, distractions: ["youtube", "instagram", "facebook", "tiktok", "netflix", "reddit"], nightLight: true, pet: { kind: "pup", theme: "cream", name: "Biscuit", pill: "always", persona: "auto", tempo: "normal", speech: true }, weeklySteps: true, cpuHigh: 90, memoryHigh: 90, gpuHigh: 90 },
 };
 

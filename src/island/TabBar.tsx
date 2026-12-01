@@ -19,6 +19,26 @@ import "./tabs.css";
 /** Height the tab bar adds on top of the open panel. */
 export const TAB_BAR_HEIGHT = 32;
 
+function WidgetsIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3.5" y="3.5" width="7" height="7" rx="2" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="2" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="2" />
+      <rect x="13.5" y="13.5" width="7" height="7" rx="2" />
+    </svg>
+  );
+}
+
+function GlobeIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5s1.1-5.9 3.6-8.5Z" />
+    </svg>
+  );
+}
+
 export function ClockIcon({ size = 18 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -43,6 +63,10 @@ export function tabFace(id: Tab, labels: Messages["tabs"], hasMedia: boolean): {
       return { label: labels.controls, icon: <SlidersIcon size={17} /> };
     case "mirror":
       return { label: labels.mirror, icon: <MirrorIcon size={17} /> };
+    case "widgets":
+      return { label: labels.widgets, icon: <WidgetsIcon /> };
+    case "web":
+      return { label: labels.web, icon: <GlobeIcon /> };
     case "notifications":
       return { label: labels.notifications, icon: <BellIcon size={17} /> };
     case "shelf":

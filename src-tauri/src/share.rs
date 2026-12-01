@@ -293,6 +293,28 @@ fn handle(stream: TcpStream) -> io::Result<()> {
     let mut words = request.split_whitespace();
     let (method, target) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
     let mut out = stream;
+    // The phone Deck: a trackpad and remote (see deck).
+    if target.starts_with("/d/") {
+        return match crate::deck::route(method, target, french) {
+            Some((status, kind, body)) => reply(&mut out, status, kind, body.as_bytes(), false),
+            None => reply(
+                &mut out,
+                "410 Gone",
+                "text/html; charset=utf-8",
+                message_page(
+                    french,
+                    pick(french, "Ce lien a expiré", "This link has expired"),
+                    pick(
+                        french,
+                        "Refais le QR code dans les réglages (Widgets › Deck).",
+                        "Make a new QR code in the settings (Widgets › Deck).",
+                    ),
+                )
+                .as_bytes(),
+                false,
+            ),
+        };
+    }
     // A phone answering an AI agent (see agents_phone).
     if target.starts_with("/a/") {
         return match crate::agents_phone::route(method, target, french) {

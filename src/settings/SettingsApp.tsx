@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, Reorder } from "motion/react";
+import { findPlaces, setDock, setWallpaper, startDeck, stopDeck, type Place } from "../ipc/widgets";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openLink } from "../ipc/notifications";
@@ -19,9 +20,9 @@ import { Pet } from "../modules/companion/pet/Pet";
 import { DEFAULT_THEME, PET_KINDS, THEMES } from "../modules/companion/pet/rig";
 
 const ignore = () => {};
-const REPO = "https://github.com/quierapro/quiera-island";
+const REPO = "https://github.com/shoiebdurjoy/ultimatenotch";
 
-type Section = "general" | "tabs" | "calendar" | "agents" | "launcher" | "media" | "notifications" | "clipboard" | "companion" | "peeks" | "about";
+type Section = "general" | "tabs" | "calendar" | "agents" | "launcher" | "media" | "notifications" | "clipboard" | "companion" | "widgets" | "peeks" | "about";
 
 const SECTIONS: { id: Section; icon: ReactNode }[] = [
   { id: "general", icon: <Icon d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4 12h2m12 0h2M12 4v2m0 12v2M6.3 6.3l1.4 1.4m8.6 8.6 1.4 1.4m0-11.4-1.4 1.4m-8.6 8.6-1.4 1.4" /> },
@@ -33,6 +34,7 @@ const SECTIONS: { id: Section; icon: ReactNode }[] = [
   { id: "notifications", icon: <Icon d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15l1.5-2ZM10 20.5a2.2 2.2 0 0 0 4 0" /> },
   { id: "clipboard", icon: <Icon d="M8.5 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1.5M9 4h6v3H9V4Z" /> },
   { id: "companion", icon: <Icon d="M12 20a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm-2.5-7.5h.01m5 0h.01M9.5 16c1.4 1 3.6 1 5 0" /> },
+  { id: "widgets", icon: <Icon d="M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6zM13.5 13.5h6v6h-6z" /> },
   { id: "peeks", icon: <Icon d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Zm9 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" /> },
   { id: "about", icon: <Icon d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-5v-5m0-3h.01" /> },
 ];
@@ -283,6 +285,17 @@ function General({ settings, save }: { settings: Settings; save: ReturnType<type
               { value: "system", label: t.motions.system },
               { value: "reduced", label: t.motions.reduced },
               { value: "full", label: t.motions.full },
+            ]}
+          />
+        </Row>
+        <Row title={t.position} description={t.positionHint}>
+          <Choice
+            value={g.position}
+            onChange={(position) => set({ position })}
+            options={[
+              { value: "left", label: t.positions.left },
+              { value: "center", label: t.positions.center },
+              { value: "right", label: t.positions.right },
             ]}
           />
         </Row>
@@ -551,18 +564,29 @@ function Agents({ settings, save }: { settings: Settings; save: ReturnType<typeo
 }
 
 /** The QR code that links a phone to the agents' page, and a way to unlink it. */
-function PhonePairing({ disabled }: { disabled: boolean }) {
-  const t = useT().settings.agents;
+function PhonePairing({
+  disabled,
+  start = startAgentsPhone,
+  end = stopAgentsPhone,
+  labels,
+}: {
+  disabled: boolean;
+  start?: () => Promise<PhoneLink>;
+  end?: () => Promise<void>;
+  labels?: { phoneShow: string; phoneOpen: string; phoneStop: string };
+}) {
+  const agentLabels = useT().settings.agents;
+  const t = labels ?? agentLabels;
   const [link, setLink] = useState<PhoneLink | null>(null);
   const [error, setError] = useState<string | null>(null);
   const show = () => {
     setError(null);
-    startAgentsPhone()
+    start()
       .then(setLink)
       .catch((e) => setError(String(e)));
   };
   const stop = () => {
-    stopAgentsPhone().catch(ignore);
+    end().catch(ignore);
     setLink(null);
   };
   if (!link)
@@ -891,6 +915,206 @@ function Companion({ settings, save }: { settings: Settings; save: ReturnType<ty
   );
 }
 
+const ZONES = [
+  "America/Los_Angeles", "America/New_York", "America/Sao_Paulo", "Europe/London", "Europe/Paris", "Europe/Berlin",
+  "Africa/Cairo", "Asia/Dubai", "Asia/Karachi", "Asia/Kolkata", "Asia/Dhaka", "Asia/Bangkok", "Asia/Singapore",
+  "Asia/Shanghai", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland",
+];
+
+function WallpaperPicker({ current, onSet }: { current: string; onSet: (path: string) => void }) {
+  const t = useT().settings.widgets;
+  const [path, setPath] = useState(current);
+  const [error, setError] = useState<string | null>(null);
+  const apply = (next: string) => {
+    setError(null);
+    setWallpaper(next)
+      .then(() => onSet(next))
+      .catch((e) => setError(String(e)));
+  };
+  return (
+    <>
+      <div className="cal-add">
+        <input className="input" value={path} placeholder={t.wallpaperPlaceholder} spellCheck={false} onChange={(e) => setPath(e.target.value.replace(/^"|"$/g, ""))} />
+        <button className="button button--main" disabled={!path.trim()} onClick={() => apply(path.trim())}>
+          {t.wallpaperSet}
+        </button>
+        {current && (
+          <button
+            className="button"
+            onClick={() => {
+              setPath("");
+              apply("");
+            }}
+          >
+            {t.remove}
+          </button>
+        )}
+      </div>
+      {error && <div className="cal-message cal-message--error">{error}</div>}
+    </>
+  );
+}
+
+function WidgetsSettings({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
+  const t = useT().settings.widgets;
+  const w = settings.widgets;
+  const set = (patch: Partial<Settings["widgets"]>) => save((s) => ({ ...s, widgets: { ...s.widgets, ...patch } }));
+  const [zone, setZone] = useState(ZONES[10]);
+  const [query, setQuery] = useState("");
+  const [places, setPlaces] = useState<Place[]>([]);
+  const [siteName, setSiteName] = useState("");
+  const [siteUrl, setSiteUrl] = useState("");
+  const validUrl = /^https?:\/\/\S+$/i.test(siteUrl.trim());
+  const search = () => {
+    if (query.trim()) findPlaces(query.trim()).then(setPlaces).catch(() => setPlaces([]));
+  };
+  return (
+    <Group>
+      <Row title={t.clocks} description={t.clocksHint} stacked>
+        <div className="cal-add">
+          <select className="input" value={zone} onChange={(e) => setZone(e.target.value)}>
+            {ZONES.map((z) => (
+              <option key={z} value={z}>
+                {z.replace(/_/g, " ")}
+              </option>
+            ))}
+          </select>
+          <button className="button button--main" disabled={w.clocks.length >= 3 || w.clocks.includes(zone)} onClick={() => set({ clocks: [...w.clocks, zone] })}>
+            {t.addClock}
+          </button>
+        </div>
+        {w.clocks.length > 0 && (
+          <div className="cal-links">
+            {w.clocks.map((z) => (
+              <div key={z} className="cal-link">
+                <span className="cal-link-name">🕒 {z.replace(/_/g, " ")}</span>
+                <button className="cal-link-remove" onClick={() => set({ clocks: w.clocks.filter((x) => x !== z) })}>
+                  {t.remove}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Row>
+      <Row title={t.city} description={t.cityHint} stacked>
+        <div className="cal-add">
+          <input className="input" value={query} placeholder={w.city?.name ?? "Dhaka"} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && search()} />
+          <button className="button button--main" disabled={!query.trim()} onClick={search}>
+            {t.search}
+          </button>
+        </div>
+        {places.length > 0 && (
+          <div className="cal-links">
+            {places.map((p) => (
+              <div key={`${p.lat},${p.lon}`} className="cal-link">
+                <span className="cal-link-name">
+                  {p.name}, {p.country}
+                </span>
+                <button
+                  className="cal-link-remove"
+                  onClick={() => {
+                    set({ city: { name: p.name, lat: p.lat, lon: p.lon } });
+                    setPlaces([]);
+                    setQuery("");
+                  }}
+                >
+                  {t.add}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {w.city && places.length === 0 && (
+          <div className="cal-links">
+            <div className="cal-link">
+              <span className="cal-link-name">🌤️ {w.city.name}</span>
+              <button className="cal-link-remove" onClick={() => set({ city: null })}>
+                {t.remove}
+              </button>
+            </div>
+          </div>
+        )}
+      </Row>
+      <Row title={t.sites} description={t.sitesHint} stacked>
+        <div className="cal-add">
+          <input className="input" style={{ maxWidth: 120 }} value={siteName} placeholder={t.siteName} onChange={(e) => setSiteName(e.target.value)} />
+          <input className="input" value={siteUrl} placeholder={t.siteUrl} spellCheck={false} onChange={(e) => setSiteUrl(e.target.value)} />
+          <button
+            className="button button--main"
+            disabled={!validUrl || w.sites.length >= 8}
+            onClick={() => {
+              set({ sites: [...w.sites.filter((x) => x.url !== siteUrl.trim()), { name: siteName.trim(), url: siteUrl.trim() }] });
+              setSiteName("");
+              setSiteUrl("");
+            }}
+          >
+            {t.add}
+          </button>
+        </div>
+        {w.sites.length > 0 && (
+          <div className="cal-links">
+            {w.sites.map((s) => (
+              <div key={s.url} className="cal-link">
+                <span className="cal-link-name">🌐 {s.name || s.url}</span>
+                <button className="cal-link-remove" onClick={() => set({ sites: w.sites.filter((x) => x.url !== s.url) })}>
+                  {t.remove}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Row>
+      <Row title={t.dock} description={t.dockHint}>
+        <Toggle
+          label={t.dock}
+          on={w.dock}
+          onChange={(on) => {
+            set({ dock: on });
+            setDock(on, w.hideTaskbar).catch(ignore);
+          }}
+        />
+      </Row>
+      {w.dock && (
+        <>
+          <Row title={t.hideTaskbar} description={t.hideTaskbarHint}>
+            <Toggle
+              label={t.hideTaskbar}
+              on={w.hideTaskbar}
+              onChange={(on) => {
+                set({ hideTaskbar: on });
+                setDock(true, on).catch(ignore);
+              }}
+            />
+          </Row>
+          <Row title={t.dockApps} description={t.dockAppsHint} stacked>
+            <input className="input" defaultValue={w.dockApps.join(", ")} spellCheck={false} onBlur={(e) => set({ dockApps: e.target.value.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 10) })} />
+          </Row>
+        </>
+      )}
+      <Row title={t.wallpaper} description={t.wallpaperHint} stacked>
+        <WallpaperPicker current={w.wallpaper} onSet={(wallpaper) => set({ wallpaper })} />
+      </Row>
+      <Row title={t.deck} description={t.deckHint} stacked>
+        <PhonePairing disabled={false} start={startDeck} end={stopDeck} labels={{ phoneShow: t.deckShow, phoneOpen: t.deckOpen, phoneStop: t.deckStop }} />
+      </Row>
+      <Row title={t.twitch} description={t.twitchHint}>
+        <input className="input" value={w.twitch} placeholder="channel" spellCheck={false} onChange={(e) => set({ twitch: e.target.value.slice(0, 120) })} />
+      </Row>
+      <Row title={t.youtube} description={t.youtubeHint}>
+        <input className="input" value={w.youtube} placeholder="https://youtube.com/live/…" spellCheck={false} onChange={(e) => set({ youtube: e.target.value.slice(0, 200) })} />
+      </Row>
+      <Row title={t.obs} description={t.obsHint}>
+        <Toggle label={t.obs} on={w.obs.enabled} onChange={(on) => set({ obs: { ...w.obs, enabled: on } })} />
+      </Row>
+      {w.obs.enabled && (
+        <Row title={t.obsPassword} description={t.obsPasswordHint}>
+          <input className="input" type="password" value={w.obs.password} autoComplete="off" onChange={(e) => set({ obs: { ...w.obs, password: e.target.value } })} />
+        </Row>
+      )}
+    </Group>
+  );
+}
+
 function Peeks({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
   const t = useT().settings.peeks;
   const p = settings.peeks;
@@ -1107,6 +1331,7 @@ export function SettingsApp() {
             {section === "notifications" && <Notifications settings={settings} save={save} />}
             {section === "clipboard" && <Clipboard settings={settings} save={save} />}
             {section === "companion" && <Companion settings={settings} save={save} />}
+            {section === "widgets" && <WidgetsSettings settings={settings} save={save} />}
             {section === "peeks" && <Peeks settings={settings} save={save} />}
             {section === "about" && <About settings={settings} save={save} />}
           </motion.div>

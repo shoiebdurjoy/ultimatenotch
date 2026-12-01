@@ -61,6 +61,18 @@ pub fn region_to_physical(rects: &[LogicalRect], scale: f64) -> Vec<PhysRect> {
         .collect()
 }
 
+/// The island window moved along the top edge: centred (as placed), or
+/// flush with the screen's left or right side.
+pub fn along_top(rect: PhysRect, screen_x: i32, screen_width: i32, at: crate::settings::Position) -> PhysRect {
+    use crate::settings::Position;
+    let x = match at {
+        Position::Center => rect.x,
+        Position::Left => screen_x,
+        Position::Right => screen_x + screen_width - rect.width,
+    };
+    PhysRect { x, ..rect }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,5 +140,15 @@ mod tests {
             2.0,
         );
         assert_eq!(r, vec![monitor(10, 10, 20, 20)]);
+    }
+
+    #[test]
+    fn moves_along_the_top_edge() {
+        use crate::settings::Position;
+        let r = PhysRect { x: 620, y: 0, width: 680, height: 380 };
+        assert_eq!(along_top(r, 0, 1920, Position::Center).x, 620);
+        assert_eq!(along_top(r, 0, 1920, Position::Left).x, 0);
+        assert_eq!(along_top(r, 0, 1920, Position::Right).x, 1240);
+        assert_eq!(along_top(r, -1920, 1920, Position::Left).x, -1920);
     }
 }

@@ -27,6 +27,10 @@ export const TABS: readonly TabDef[] = [
   { id: "companion", when: "content", hideable: true },
   /** The companion's tools: focus, clean up, keep awake… */
   { id: "tools", when: "content", hideable: true },
+  /** World clocks, weather, to-dos and the PC's load. */
+  { id: "widgets", when: "always", hideable: true },
+  /** Pinned sites, opened in the web drawer: offered once one is pinned. */
+  { id: "web", when: "content", hideable: true },
 ];
 
 /**

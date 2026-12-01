@@ -66,6 +66,14 @@ pub fn place(window: &WebviewWindow) -> tauri::Result<()> {
         monitor.scale_factor(),
         LOGICAL_SIZE,
     );
+    // Left or right: the window flush with that side of the screen, the
+    // island in its middle (a hand's width from the corner).
+    let rect = geometry::along_top(
+        rect,
+        pos.x,
+        size.width as i32,
+        crate::settings::get().general.position,
+    );
     window.set_size(PhysicalSize::new(rect.width as u32, rect.height as u32))?;
     window.set_position(PhysicalPosition::new(rect.x, rect.y))?;
     passthrough::remember_origin(rect.x, rect.y);

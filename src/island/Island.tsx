@@ -9,6 +9,9 @@ const DebugPanel = import.meta.env.DEV ? lazy(() => import("../dev/DebugPanel").
 import { getFullscreen, onFullscreen } from "../ipc/system";
 import { setGameStrip } from "../ipc/game";
 import { GAME_STRIP_SIZE, GameStrip } from "../modules/game/GameStrip";
+import { WIDGETS_SIZE, WidgetsView } from "../modules/widgets/WidgetsView";
+import { WebView, webSize } from "../modules/widgets/WebView";
+import { useObsConnection } from "../modules/stream/obs";
 import { BIRTH, MAX_ISLAND_HEIGHT, targetBox, targetFor, type ShellTarget, type Size } from "./geometry";
 import { IslandShell } from "./IslandShell";
 import { useMedia } from "../modules/media/store";
@@ -192,6 +195,8 @@ function viewFor(
       if (tab === "tools") return { key: "expanded:tools", content: tools };
       if (tab === "notifications") return { key: "expanded:notifications", content: <NotificationsView /> };
       if (tab === "controls") return { key: "expanded:controls", content: <ControlsView /> };
+      if (tab === "widgets") return { key: "expanded:widgets", content: <WidgetsView /> };
+      if (tab === "web") return { key: "expanded:web", content: <WebView /> };
       if (welcome) return { key: "expanded:welcome", content: <WelcomeTour /> };
       return hasMedia ? { key: "expanded:media", content: <MediaExpanded /> } : { key: "expanded:clock", content: <ClockPanel /> };
   }
@@ -327,6 +332,7 @@ export function Island() {
     };
   }, []);
 
+  useObsConnection();
   useFileDrop(controller);
   useMediaActivity(controller, dispatch);
   useSystemPeeks(controller);
@@ -496,6 +502,7 @@ export function Island() {
   const tabCounts: Partial<Record<Tab, number>> = {
     shelf: shelfItems.length,
     clipboard: clipItems.length,
+    web: settings.widgets.sites.length + (settings.widgets.twitch ? 1 : 0) + (settings.widgets.youtube ? 1 : 0),
     notifications: notifItems.length,
     calendar: coming.length,
     agents: agentSessions.length + agentsUsage.length,
@@ -590,6 +597,10 @@ export function Island() {
     const [w, h, r] =
       state.tab === "mirror"
         ? MIRROR_SIZE
+        : state.tab === "widgets"
+        ? WIDGETS_SIZE
+        : state.tab === "web"
+        ? webSize(settings.widgets.sites.length + (settings.widgets.twitch ? 1 : 0) + (settings.widgets.youtube ? 1 : 0))
         : state.tab === "calendar"
         ? agendaSize(byDay(coming, Date.now()).length, coming.length)
         : state.tab === "agents"

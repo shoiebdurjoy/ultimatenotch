@@ -102,6 +102,23 @@ pub fn game_strip(on: bool) {
     }
 }
 
+/// The Widgets tab: CPU, memory and GPU load now, sampled over a quarter
+/// second. Asked for only while the tab shows.
+#[tauri::command]
+pub async fn widgets_stats() -> GameStats {
+    let before = platform::cpu_times();
+    let mut gpu = crate::companion::gpu_reader();
+    std::thread::sleep(Duration::from_millis(250));
+    let now = platform::cpu_times();
+    GameStats {
+        cpu: before.zip(now).and_then(|(b, n)| cpu_percent(b, n)),
+        gpu: gpu.as_mut().and_then(|g| g.read()).map(|p| p.min(100) as u8),
+        ram: platform::memory_load().map(|p| p.min(100) as u8),
+        gpu_temp: None,
+        vram: None,
+    }
+}
+
 #[tauri::command]
 pub fn game_stats() -> GameStats {
     *LAST.lock().unwrap_or_else(|e| e.into_inner())

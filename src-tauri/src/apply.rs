@@ -38,6 +38,7 @@ pub fn changed(app: &AppHandle, previous: &Settings, now: &Settings) {
     }
     // A new size is a bigger window and zoom, placed again.
     if (previous.general.screen != now.general.screen
+        || previous.general.position != now.general.position
         || previous.general.island_size != now.general.island_size)
         && let Some(window) = app.get_webview_window(island::LABEL)
         && let Err(e) = island::place(&window)

@@ -207,6 +207,136 @@ pub fn round_window(window: &tauri::WebviewWindow) {
     };
 }
 
+/// Plays a phone Deck input: a pointer move, a click, a scroll, a media key.
+pub fn deck_input(input: crate::deck::DeckInput) {
+    use crate::deck::DeckInput;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN,
+        MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+        MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_MEDIA_NEXT_TRACK,
+        VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+    };
+    let mouse = |dx: i32, dy: i32, data: i32, flags| INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT { dx, dy, mouseData: data as u32, dwFlags: flags, time: 0, dwExtraInfo: 0 },
+        },
+    };
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let press = |vk| vec![key(vk, false), key(vk, true)];
+    let inputs: Vec<INPUT> = match input {
+        DeckInput::Move(dx, dy) => vec![mouse(dx, dy, 0, MOUSEEVENTF_MOVE)],
+        DeckInput::Click { right: false } => vec![mouse(0, 0, 0, MOUSEEVENTF_LEFTDOWN), mouse(0, 0, 0, MOUSEEVENTF_LEFTUP)],
+        DeckInput::Click { right: true } => vec![mouse(0, 0, 0, MOUSEEVENTF_RIGHTDOWN), mouse(0, 0, 0, MOUSEEVENTF_RIGHTUP)],
+        DeckInput::Scroll(dy) => vec![mouse(0, 0, dy, MOUSEEVENTF_WHEEL)],
+        DeckInput::PlayPause => press(VK_MEDIA_PLAY_PAUSE),
+        DeckInput::Next => press(VK_MEDIA_NEXT_TRACK),
+        DeckInput::Previous => press(VK_MEDIA_PREV_TRACK),
+        DeckInput::VolumeUp => press(VK_VOLUME_UP),
+        DeckInput::VolumeDown => press(VK_VOLUME_DOWN),
+        DeckInput::Mute => press(VK_VOLUME_MUTE),
+    };
+    // SAFETY: a slice of fully built inputs and their size.
+    unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+}
+
+/// Puts a window behind the desktop icons (the "WorkerW" layer Explorer
+/// makes for wallpaper slideshows), on both the older and the 24H2 layout.
+pub fn attach_to_desktop(window: &tauri::WebviewWindow) -> Result<(), String> {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, FindWindowExW, FindWindowW, SMTO_NORMAL, SendMessageTimeoutW, SetParent,
+    };
+    use windows::core::{BOOL, w};
+    let ours = HWND(window.hwnd().map_err(|e| e.to_string())?.0);
+    // SAFETY: finds Explorer's windows by class; the callback only reads.
+    unsafe {
+        let progman = FindWindowW(w!("Progman"), None).map_err(|_| "no desktop window")?;
+        // Asks Explorer to make the WorkerW layer.
+        let _ = SendMessageTimeoutW(progman, 0x052C, WPARAM(0xD), LPARAM(1), SMTO_NORMAL, 1000, None);
+        let _ = SendMessageTimeoutW(progman, 0x052C, WPARAM(0), LPARAM(0), SMTO_NORMAL, 1000, None);
+        unsafe extern "system" fn find(top: HWND, out: LPARAM) -> BOOL {
+            // SAFETY: plain lookups; `out` points at the HWND below.
+            unsafe {
+                if FindWindowExW(Some(top), None, w!("SHELLDLL_DefView"), None).is_ok()
+                    && let Ok(worker) = FindWindowExW(None, Some(top), w!("WorkerW"), None)
+                {
+                    *(out.0 as *mut HWND) = worker;
+                }
+            }
+            true.into()
+        }
+        let mut worker = HWND::default();
+        let _ = EnumWindows(Some(find), LPARAM(&raw mut worker as isize));
+        // Windows 11 24H2: the layer is a child of Progman itself.
+        if worker.is_invalid() {
+            worker = FindWindowExW(Some(progman), None, w!("WorkerW"), None).unwrap_or(progman);
+        }
+        SetParent(ours, Some(worker)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Whether the window in front is maximized or covers its screen: the
+/// wallpaper is hidden then, and pauses.
+pub fn desktop_covered() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsZoomed};
+    // SAFETY: read-only queries.
+    unsafe {
+        let front = GetForegroundWindow();
+        !front.is_invalid() && IsZoomed(front).as_bool()
+    }
+}
+
+/// Whether Windows' taskbar auto-hides now.
+pub fn taskbar_autohide() -> bool {
+    use windows::Win32::UI::Shell::{ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage};
+    let mut data = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, ..Default::default() };
+    // SAFETY: a sized APPBARDATA; a read-only query.
+    let state = unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data) };
+    state & ABS_AUTOHIDE as usize != 0
+}
+
+/// Turns the taskbar's auto-hide on or off, as its own settings do.
+pub fn set_taskbar_autohide(on: bool) {
+    use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::UI::Shell::{ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage};
+    let state = if on { ABS_AUTOHIDE } else { ABS_ALWAYSONTOP };
+    let mut data = APPBARDATA {
+        cbSize: size_of::<APPBARDATA>() as u32,
+        lParam: LPARAM(state as isize),
+        ..Default::default()
+    };
+    // SAFETY: a sized APPBARDATA asking for the taskbar's documented states.
+    unsafe { SHAppBarMessage(ABM_SETSTATE, &mut data) };
+}
+
+/// Opens the Start menu: a press of the Windows key.
+pub fn open_start_menu() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_LWIN,
+    };
+    let key = |up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT { wVk: VK_LWIN, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, time: 0, dwExtraInfo: 0 },
+        },
+    };
+    // SAFETY: two fully built inputs.
+    unsafe { SendInput(&[key(false), key(true)], size_of::<INPUT>() as i32) };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

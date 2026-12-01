@@ -18,9 +18,11 @@ export default defineConfig({
     watch: { ignored: ["**/src-tauri/**"] },
   },
   build: {
-    // Two pages: the island, and the settings window (built only when opened).
+    // Pages: the island, the settings window, the live wallpaper and the dock.
     rollupOptions: {
       input: {
+        wallpaper: resolve(import.meta.dirname, "wallpaper.html"),
+        dock: resolve(import.meta.dirname, "dock.html"),
         island: resolve(import.meta.dirname, "index.html"),
         settings: resolve(import.meta.dirname, "settings.html"),
       },

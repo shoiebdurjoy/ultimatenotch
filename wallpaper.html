@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Ultimate Notch wallpaper</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+      }
+      video {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        opacity: 0;
+        transition: opacity 600ms ease;
+      }
+      video.ready {
+        opacity: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <video muted loop playsinline autoplay disablepictureinpicture></video>
+    <script>
+      // The video comes from the asset protocol, allowed for this one file by the app.
+      const src = new URLSearchParams(location.search).get("src") || "";
+      const video = document.querySelector("video");
+      video.src = "http://asset.localhost/" + encodeURIComponent(src);
+      video.addEventListener("canplay", () => video.classList.add("ready"), { once: true });
+      // Called by the app: paused while a window covers the desktop.
+      window.wallPause = () => video.pause();
+      window.wallPlay = () => video.play().catch(() => {});
+    </script>
+  </body>
+</html>

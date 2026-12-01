@@ -4,7 +4,8 @@
   "description": "Permissions for the island and settings windows",
   "windows": [
     "island",
-    "settings"
+    "settings",
+    "dock"
   ],
   "permissions": [
     "core:default",

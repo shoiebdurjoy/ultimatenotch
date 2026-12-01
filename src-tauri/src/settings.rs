@@ -34,6 +34,82 @@ pub struct Settings {
     pub peeks: Peeks,
     pub shelf: Shelf,
     pub companion: Companion,
+    pub widgets: Widgets,
+}
+
+/// The Widgets and Web tabs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Widgets {
+    /// World clocks: IANA time zones ("Asia/Dhaka").
+    pub clocks: Vec<String>,
+    /// The weather's place, chosen by name; None: no weather.
+    pub city: Option<City>,
+    /// Sites pinned for the web drawer.
+    pub sites: Vec<Site>,
+    /// A Twitch channel whose chat opens in the drawer.
+    pub twitch: String,
+    /// A YouTube live video id whose chat opens in the drawer.
+    pub youtube: String,
+    /// OBS's WebSocket (Tools › WebSocket Server Settings): a REC dot on the island.
+    pub obs: Obs,
+    /// A video played behind the desktop icons; empty: none.
+    pub wallpaper: String,
+    /// The Dock along the bottom of the screen.
+    pub dock: bool,
+    /// With the Dock on, Windows' taskbar auto-hides.
+    pub hide_taskbar: bool,
+    /// The Dock's apps, by name, in order.
+    pub dock_apps: Vec<String>,
+}
+
+impl Default for Widgets {
+    fn default() -> Self {
+        Self {
+            clocks: Vec::new(),
+            city: None,
+            sites: Vec::new(),
+            twitch: String::new(),
+            youtube: String::new(),
+            obs: Obs::default(),
+            wallpaper: String::new(),
+            dock: false,
+            hide_taskbar: false,
+            dock_apps: ["File Explorer", "Google Chrome", "Microsoft Edge", "Visual Studio Code", "Claude", "Settings"]
+                .map(String::from)
+                .to_vec(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Obs {
+    pub enabled: bool,
+    pub port: u16,
+    /// OBS's own server password, kept in the settings file on this PC.
+    pub password: String,
+}
+
+impl Default for Obs {
+    fn default() -> Self {
+        Self { enabled: false, port: 4455, password: String::new() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct City {
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Site {
+    pub name: String,
+    pub url: String,
 }
 
 impl Default for Settings {
@@ -51,6 +127,7 @@ impl Default for Settings {
             peeks: Peeks::default(),
             shelf: Shelf::default(),
             companion: Companion::default(),
+            widgets: Widgets::default(),
         }
     }
 }
@@ -90,6 +167,18 @@ pub struct General {
     pub theme: Theme,
     /// Over a fullscreen game, a slim strip with the PC's load instead of hiding.
     pub game_strip: bool,
+    /// Where along the top edge the island sits.
+    pub position: Position,
+}
+
+/// Where the island sits along the top edge of its screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Position {
+    Left,
+    #[default]
+    Center,
+    Right,
 }
 
 /// The island's look.
@@ -154,6 +243,7 @@ impl Default for General {
             island_size: IslandSize::Default,
             theme: Theme::Black,
             game_strip: false,
+            position: Position::Center,
         }
     }
 }

@@ -307,3 +307,21 @@ pub fn set_power_mode(_mode: crate::controls::PowerMode) -> Result<(), String> {
 }
 
 pub fn round_window(_window: &tauri::WebviewWindow) {}
+
+pub fn deck_input(_input: crate::deck::DeckInput) {}
+
+pub fn attach_to_desktop(_window: &tauri::WebviewWindow) -> Result<(), String> {
+    Err("not supported".into())
+}
+
+pub fn desktop_covered() -> bool {
+    false
+}
+
+pub fn taskbar_autohide() -> bool {
+    false
+}
+
+pub fn set_taskbar_autohide(_on: bool) {}
+
+pub fn open_start_menu() {}

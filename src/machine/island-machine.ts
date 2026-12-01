@@ -19,7 +19,7 @@ export interface PeekState {
 }
 
 /** What the open panel shows: "home" is the player, or the clock without music. */
-export type Tab = "home" | "timer" | "calendar" | "agents" | "controls" | "mirror" | "shelf" | "clipboard" | "notifications" | "companion" | "tools";
+export type Tab = "home" | "timer" | "calendar" | "agents" | "controls" | "mirror" | "shelf" | "clipboard" | "notifications" | "companion" | "tools" | "widgets" | "web";
 
 /** The notification peek: opening the island over it leads to its tab. */
 export const NOTIFICATION_PEEK = "system:notification";

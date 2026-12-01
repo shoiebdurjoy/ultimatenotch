@@ -5,6 +5,8 @@ mod calendar;
 mod clipboard;
 mod companion;
 mod controls;
+mod deck;
+mod dock;
 mod drawer;
 mod files;
 mod game;
@@ -26,6 +28,7 @@ mod shelf;
 mod system;
 mod tray;
 mod updates;
+mod wallpaper;
 
 use platform::Capabilities;
 use tauri::Manager;
@@ -140,6 +143,8 @@ pub fn run() {
             // After the launcher: its shortcut thread holds Ctrl+Alt+M too.
             mic::start(app.handle());
             game::start(app.handle());
+            wallpaper::restore(app.handle());
+            dock::restore(app.handle());
             island::start_shortcut(app.handle());
             files::start();
             apply::at_start(app.handle());
@@ -237,7 +242,13 @@ pub fn run() {
             controls::controls_state,
             mic::mic_state,
             game::game_strip,
+            game::widgets_stats,
             drawer::drawer_toggle,
+            deck::deck_start,
+            wallpaper::wallpaper_set,
+            dock::dock_set,
+            dock::dock_start_menu,
+            deck::deck_stop,
             drawer::drawer_close,
             game::game_stats,
             controls::controls_screen,
@@ -280,6 +291,7 @@ pub fn run() {
             // The warm screen is Ultimate Notch's: the colours go back on quit.
             if let tauri::RunEvent::Exit = event {
                 controls::reset_warmth();
+                dock::on_exit();
             }
         });
 }

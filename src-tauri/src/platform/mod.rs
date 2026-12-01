@@ -31,7 +31,8 @@ pub use linux::{
     system_prefers_french, wait_for_process_exit, watch_file_drops, watch_webview, window_in_front,
     window_title, window_titles, write_clipboard, mic_muted, set_mic_mute, watch_capture,
     on_mic_hotkey, set_mic_hotkey, brightness, set_brightness, warmth, set_warmth, power_mode,
-    set_power_mode, round_window,
+    set_power_mode, round_window, deck_input, attach_to_desktop, desktop_covered,
+    open_start_menu, set_taskbar_autohide, taskbar_autohide,
 };
 #[cfg(target_os = "macos")]
 pub use macos::{
@@ -50,7 +51,8 @@ pub use macos::{
     system_prefers_french, wait_for_process_exit, watch_file_drops, watch_webview, window_in_front,
     window_title, window_titles, write_clipboard, mic_muted, set_mic_mute, watch_capture,
     on_mic_hotkey, set_mic_hotkey, brightness, set_brightness, warmth, set_warmth, power_mode,
-    set_power_mode, round_window,
+    set_power_mode, round_window, deck_input, attach_to_desktop, desktop_covered,
+    open_start_menu, set_taskbar_autohide, taskbar_autohide,
 };
 #[cfg(target_os = "windows")]
 pub use windows::{
@@ -69,7 +71,8 @@ pub use windows::{
     system_prefers_french, wait_for_process_exit, watch_file_drops, watch_webview, window_in_front,
     window_title, window_titles, write_clipboard, mic_muted, set_mic_mute, watch_capture,
     on_mic_hotkey, set_mic_hotkey, brightness, set_brightness, warmth, set_warmth, power_mode,
-    set_power_mode, round_window,
+    set_power_mode, round_window, deck_input, attach_to_desktop, desktop_covered,
+    open_start_menu, set_taskbar_autohide, taskbar_autohide,
 };
 
 /// The app in front: its program's name ("Code", "chrome") and window title.
