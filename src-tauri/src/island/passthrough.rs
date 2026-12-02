@@ -8,8 +8,9 @@
 //!   little, as when hovered), clicks still going through;
 //! - the pointer slowing on it (`REST`, barely moving) opens it: the island
 //!   takes the pointer, and the interface hears `REST_EVENT`. Over a web
-//!   browser, whose tabs sit right under the island, it must rest still for
-//!   `BROWSER_REST`: reaching for a tab across it does not open it;
+//!   browser, whose tabs sit right under the island, it never opens or
+//!   grows by itself: every click reaches the tabs (it opens from its
+//!   shortcut, or over any other app);
 //! - files dragged onto it from elsewhere: it takes them at once (the shelf).
 //!
 //! The interface asks for this while the island is closed (and the setting
@@ -33,10 +34,6 @@ const REST: Duration = Duration::from_millis(30);
 /// A move smaller than this, between two reads, is slowing down (a hand is
 /// never perfectly still).
 const STILL_PX: i32 = 10;
-/// Over a browser: a real pause, the pointer staying within `BROWSER_STILL_PX`
-/// of where it stopped.
-const BROWSER_REST: Duration = Duration::from_millis(500);
-const BROWSER_STILL_PX: i32 = 3;
 /// Programs (their exe's name, any case) whose tab strip lies under the island.
 const BROWSERS: [&str; 10] = [
     "chrome",
@@ -77,8 +74,6 @@ pub struct Gate {
     /// Where the pointer was at the last read inside, and since when still.
     last: Option<(i32, i32)>,
     still_since: Option<Instant>,
-    /// Where the pointer stopped, for the browser's stricter rest.
-    anchor: Option<(i32, i32)>,
     /// Whether a browser is in front, asked once per visit (when a rest first
     /// starts), not at every read.
     browser: Option<bool>,
@@ -120,7 +115,6 @@ impl Gate {
             self.disarmed = false;
             self.last = None;
             self.still_since = None;
-            self.anchor = None;
             self.browser = None;
             return self.set_near(false);
         }
@@ -143,16 +137,15 @@ impl Gate {
         self.last = Some(at);
         // Disarmed, no rest counts: the foreground is not asked.
         let browser = !self.disarmed && *self.browser.get_or_insert_with(browser);
-        let strayed = browser
-            && self.anchor.is_some_and(|(x, y)| {
-                (x - at.0).abs() > BROWSER_STILL_PX || (y - at.1).abs() > BROWSER_STILL_PX
-            });
-        if moved || strayed || self.still_since.is_none() {
-            self.still_since = Some(now);
-            self.anchor = Some(at);
+        if browser {
+            // A browser's tabs lie under the island: it stays out of the way
+            // entirely, no opening and no growing, every click goes through.
+            return self.set_near(false);
         }
-        let rest = if browser { BROWSER_REST } else { REST };
-        if !self.disarmed && !down && self.still_since.is_some_and(|t| now - t >= rest) {
+        if moved || self.still_since.is_none() {
+            self.still_since = Some(now);
+        }
+        if !self.disarmed && !down && self.still_since.is_some_and(|t| now - t >= REST) {
             self.taken = true;
             return Step::Take { rest: true };
         }
@@ -322,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn over_a_browser_only_a_still_pause_opens_it() {
+    fn over_a_browser_it_never_opens_or_grows_by_itself() {
         let t = Instant::now();
         let mut gate = Gate::default();
         let asked = std::cell::Cell::new(0);
@@ -332,14 +325,10 @@ mod tests {
                 true
             })
         };
-        assert_eq!(read(&mut gate, (10, 10), 0), Step::Near(true));
-        // Slowing as on any app, then drifting a few pixels: not yet.
-        assert_eq!(read(&mut gate, (14, 10), 16), Step::Nothing);
-        assert_eq!(read(&mut gate, (18, 10), 48), Step::Nothing);
-        assert_eq!(read(&mut gate, (18, 10), 400), Step::Nothing);
-        // Still (within 3 px) for 500 ms from where it stopped: it opens.
-        assert_eq!(read(&mut gate, (20, 11), 520), Step::Nothing);
-        assert_eq!(read(&mut gate, (19, 10), 548), Step::Take { rest: true });
+        // Resting perfectly still for seconds: the tabs under it keep every click.
+        for when in [0, 16, 500, 1500, 5000] {
+            assert_eq!(read(&mut gate, (10, 10), when), Step::Nothing);
+        }
         // The foreground was asked once for the whole visit.
         assert_eq!(asked.get(), 1);
     }

@@ -14,8 +14,8 @@ use windows::Win32::UI::Shell::{
     QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetClassNameW, GetDesktopWindow, GetForegroundWindow, GetShellWindow,
-    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsZoomed, WS_EX_TOOLWINDOW,
+    GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetDesktopWindow, GetForegroundWindow, GetShellWindow,
+    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsZoomed, WS_CAPTION, WS_EX_TOOLWINDOW, WS_THICKFRAME,
 };
 
 /// Facts about the foreground window that the decision needs.
@@ -25,6 +25,10 @@ pub struct Foreground {
     pub covers_monitor: bool,
     /// Maximized: a normal window, even when it covers the monitor (auto-hide taskbar).
     pub zoomed: bool,
+    /// No title bar and no sizing frame: what a video or browser in full
+    /// screen leaves (a maximized browser keeps "maximized" while its video
+    /// plays full screen, so this decides).
+    pub frameless: bool,
     /// The desktop, the taskbar, a tool window (Alt+Tab, flyouts) or Ultimate Notch itself.
     pub ignored: bool,
 }
@@ -35,7 +39,7 @@ pub fn is_fullscreen(foreground: Option<Foreground>, exclusive: bool) -> bool {
     if exclusive {
         return true;
     }
-    foreground.is_some_and(|f| f.covers_monitor && !f.zoomed && !f.ignored)
+    foreground.is_some_and(|f| f.covers_monitor && (!f.zoomed || f.frameless) && !f.ignored)
 }
 
 pub fn covers(window: RECT, monitor: RECT) -> bool {
@@ -64,6 +68,7 @@ pub fn foreground_is_fullscreen(island: HWND) -> bool {
         let foreground = (!fg.is_invalid()).then(|| Foreground {
             covers_monitor: covers_island_monitor(fg, island),
             zoomed: IsZoomed(fg).as_bool(),
+            frameless: GetWindowLongPtrW(fg, GWL_STYLE) as u32 & (WS_CAPTION.0 | WS_THICKFRAME.0) == 0,
             ignored: is_ignored(fg),
         });
         is_fullscreen(foreground, exclusive)
@@ -122,8 +127,15 @@ mod tests {
         Some(Foreground {
             covers_monitor,
             zoomed,
+            frameless: false,
             ignored: false,
         })
+    }
+
+    #[test]
+    fn a_maximized_browser_playing_a_video_full_screen_is() {
+        let video = Some(Foreground { covers_monitor: true, zoomed: true, frameless: true, ignored: false });
+        assert!(is_fullscreen(video, false));
     }
 
     #[test]
@@ -146,6 +158,7 @@ mod tests {
         let desktop = Some(Foreground {
             covers_monitor: true,
             zoomed: false,
+            frameless: true,
             ignored: true,
         });
         assert!(!is_fullscreen(desktop, false));
