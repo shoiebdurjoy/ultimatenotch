@@ -38,7 +38,8 @@ fn auto_place(app: &AppHandle, index: usize, size: (f64, f64)) -> Option<(i32, i
 
 /// Opens the widgets the settings list, and closes the others.
 pub fn sync(app: &AppHandle) {
-    let wanted = settings::get().widgets.desk;
+    let w = settings::get().widgets;
+    let wanted = if w.desk_hidden { Vec::new() } else { w.desk };
     let labels: Vec<String> = wanted.iter().map(|w| label(&w.id)).collect();
     for (name, window) in app.webview_windows() {
         if name.starts_with(PREFIX) && !labels.contains(&name) {
@@ -89,6 +90,13 @@ fn open(app: &AppHandle, index: usize, widget: &DeskWidget, label: &str) -> Resu
         window.set_position(tauri::PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
     }
     window.show().map_err(|e| e.to_string())
+}
+
+/// Shows or hides every desktop widget at once (the tray's switch).
+pub fn toggle(app: &AppHandle) {
+    if let Err(e) = settings::update(app, |s| s.widgets.desk_hidden = !s.widgets.desk_hidden) {
+        log::warn!("could not switch the widgets: {e}");
+    }
 }
 
 /// The glass under a widget's card (CSS pixels of its window).

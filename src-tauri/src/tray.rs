@@ -10,21 +10,25 @@ use crate::i18n::tr;
 const QUIT: &str = "quit";
 const SETTINGS: &str = "settings";
 const UPDATE: &str = "update";
+const WIDGETS: &str = "widgets";
 
 /// The menu's items, renamed when the language changes or an update is found.
 struct Items {
     settings: MenuItem<Wry>,
+    widgets: MenuItem<Wry>,
     update: MenuItem<Wry>,
     quit: MenuItem<Wry>,
 }
 
 pub fn create(app: &tauri::App) -> tauri::Result<()> {
     let settings = MenuItem::with_id(app, SETTINGS, "", true, None::<&str>)?;
+    let widgets = MenuItem::with_id(app, WIDGETS, "", true, None::<&str>)?;
     let update = MenuItem::with_id(app, UPDATE, "", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, QUIT, "", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&settings, &update, &quit])?;
+    let menu = Menu::with_items(app, &[&settings, &widgets, &update, &quit])?;
     app.manage(Items {
         settings,
+        widgets,
         update,
         quit,
     });
@@ -36,6 +40,8 @@ pub fn create(app: &tauri::App) -> tauri::Result<()> {
         .on_menu_event(|app, event| {
             if event.id() == SETTINGS {
                 crate::settings::open_window(app);
+            } else if event.id() == WIDGETS {
+                crate::desk::toggle(app);
             } else if event.id() == UPDATE {
                 crate::updates::tray_clicked(app);
             } else if event.id() == QUIT {
@@ -57,6 +63,13 @@ pub fn refresh(app: &AppHandle) {
         return;
     };
     let _ = items.settings.set_text(tr("Réglages…", "Settings…"));
+    let w = crate::settings::get().widgets;
+    let _ = items.widgets.set_enabled(!w.desk.is_empty());
+    let _ = items.widgets.set_text(if w.desk_hidden {
+        tr("Afficher les widgets du bureau", "Show desktop widgets")
+    } else {
+        tr("Masquer les widgets du bureau", "Hide desktop widgets")
+    });
     let _ = items.quit.set_text(tr("Quitter Ultimate Notch", "Quit Ultimate Notch"));
     let update = match crate::updates::available() {
         Some(version) => format!(

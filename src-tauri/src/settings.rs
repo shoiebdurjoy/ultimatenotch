@@ -65,6 +65,8 @@ pub struct Widgets {
     pub dock_theme: DockTheme,
     /// Widgets on the desktop, in liquid glass, where they were left.
     pub desk: Vec<DeskWidget>,
+    /// The desktop widgets hidden for now (they keep their places).
+    pub desk_hidden: bool,
 }
 
 /// One desktop widget: its kind and where it sits (physical pixels of
@@ -107,6 +109,7 @@ impl Default for Widgets {
                 .to_vec(),
             dock_theme: DockTheme::Black,
             desk: Vec::new(),
+            desk_hidden: false,
         }
     }
 }

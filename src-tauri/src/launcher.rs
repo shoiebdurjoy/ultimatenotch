@@ -23,6 +23,8 @@ pub const OPEN_EVENT: &str = "launcher://open";
 pub const CLOSE_EVENT: &str = "launcher://close";
 pub const ICON_SCHEME: &str = "quiera-launch";
 const ICON_SIZE: u32 = 32;
+/// The Dock's icons: sharp when magnified on a high-DPI screen.
+pub const HD_ICON_SIZE: u32 = 128;
 /// How long Windows gets to hand the island the keyboard.
 const FOCUS_CHECK: Duration = Duration::from_millis(400);
 /// Apps are listed again after this long, to catch new installs.
@@ -290,16 +292,21 @@ pub fn serve_icon(path: &str, responder: tauri::UriSchemeResponder) {
             responder.respond(png_response(png));
             return;
         }
+        // `<key>@hd`: the Dock's sharp, large icon.
+        let (app_key, size) = match key.strip_suffix("@hd") {
+            Some(k) => (k.to_owned(), HD_ICON_SIZE),
+            None => (key.clone(), ICON_SIZE),
+        };
         let png = ICONS.get_or_load(&key, || {
             let id = APPS
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .ids
-                .get(&key)
+                .get(&app_key)
                 .cloned()?;
             platform::file_thumbnail(
                 std::path::Path::new(&format!("shell:AppsFolder\\{id}")),
-                ICON_SIZE,
+                size,
             )
         });
         responder.respond(png_response(png));

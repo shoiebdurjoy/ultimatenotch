@@ -16,6 +16,7 @@ import type { PhoneLink } from "../../ipc/shelf";
 import { orderTabs } from "../../island/tabs";
 import { tabFace } from "../../island/TabBar";
 import { useT } from "../../i18n";
+import { getLauncherApps, type LauncherApp } from "../../ipc/launcher";
 import "./hub.css";
 
 const spring = { type: "spring", stiffness: 520, damping: 36 } as const;
@@ -54,6 +55,49 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <div className="hub-title">{title}</div>
       {children}
     </section>
+  );
+}
+
+/** The Dock's apps, in order: × takes one out; typing finds one to add. */
+function DockApps({ w }: { w: W }) {
+  const t = useT().hub;
+  const [apps, setApps] = useState<LauncherApp[]>([]);
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const pinnedNames = w.dockApps.map((n) => n.toLowerCase());
+  const hits = q ? apps.filter((a) => a.name.toLowerCase().includes(q) && !pinnedNames.includes(a.name.toLowerCase())).slice(0, 5) : [];
+  return (
+    <div className="hub-col">
+      <div className="hub-wrap">
+        {w.dockApps.map((name) => (
+          <Chip key={name} on label={`${name}  ×`} title={t.dockRemove} onClick={() => setW({ dockApps: w.dockApps.filter((n) => n !== name) })} />
+        ))}
+      </div>
+      <div className="hub-row">
+        <input
+          className="hub-input"
+          value={query}
+          placeholder={t.dockAdd}
+          onFocus={() => {
+            if (apps.length === 0) getLauncherApps().then(setApps).catch(ignore);
+          }}
+          onClick={stop}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {hits.map((a) => (
+          <Chip
+            key={a.key}
+            on={false}
+            label={`+ ${a.name}`}
+            onClick={() => {
+              setW({ dockApps: [...w.dockApps, a.name] });
+              setQuery("");
+            }}
+          />
+        ))}
+      </div>
+      <span className="hub-note">{t.dockAppsHint}</span>
+    </div>
   );
 }
 
@@ -375,8 +419,15 @@ export function HubView() {
         </div>
       </Section>
 
+      {w.dock && (
+        <Section title={t.dockApps}>
+          <DockApps w={w} />
+        </Section>
+      )}
+
       <Section title={t.desk}>
         <div className="hub-wrap">
+          <Chip on={!w.deskHidden && w.desk.length > 0} label={w.deskHidden ? t.deskShow : t.deskOn} onClick={() => setW({ deskHidden: !w.deskHidden })} />
           {DESK_KINDS.map((kind) => {
             const on = w.desk.some((d) => d.kind === kind);
             return (
@@ -385,7 +436,7 @@ export function HubView() {
                 on={on}
                 label={t.deskKinds[kind]}
                 onClick={() =>
-                  setW({ desk: on ? w.desk.filter((d) => d.kind !== kind) : [...w.desk, { id: `${kind}${Date.now().toString(36)}`, kind }] })
+                  setW(on ? { desk: w.desk.filter((d) => d.kind !== kind) } : { desk: [...w.desk, { id: `${kind}${Date.now().toString(36)}`, kind }], deskHidden: false })
                 }
               />
             );

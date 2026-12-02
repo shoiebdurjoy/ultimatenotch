@@ -167,6 +167,17 @@ pub fn run() {
             if window.label() != island::LABEL {
                 return;
             }
+            // The island is the app: it must never close (Alt+F4 while it
+            // has the launcher's focus used to close it, and the app with it).
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                log::warn!("the island was asked to close; kept open");
+                api.prevent_close();
+                return;
+            }
+            if let tauri::WindowEvent::Destroyed = event {
+                recovery::island_lost(window.app_handle());
+                return;
+            }
             if let tauri::WindowEvent::ScaleFactorChanged { .. } = event
                 && let Some(island) = window.app_handle().get_webview_window(island::LABEL)
                 && let Err(e) = island::place(&island)
@@ -266,6 +277,7 @@ pub fn run() {
             downloads::downloads_reveal,
             downloads::downloads_find,
             dock::dock_start_menu,
+            dock::dock_task_view,
             bridge::bridge_open_extension,
             dock::dock_windows,
             dock::dock_focus,
@@ -313,12 +325,30 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while running Ultimate Notch")
-        .run(|_, event| {
+        .run(|_, event| match event {
+            // Every window closed (not a quit from the tray or the updater,
+            // which pass an exit code): stay running in the tray instead of
+            // vanishing without a word, which is how the app used to "quit by
+            // itself".
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } => {
+                log::warn!("all windows closed; staying in the tray");
+                api.prevent_exit();
+            }
+            tauri::RunEvent::ExitRequested { code: Some(code), .. } => {
+                log::info!("exit requested (code {code})");
+                recovery::quitting();
+            }
             // The warm screen is Ultimate Notch's: the colours go back on quit.
-            if let tauri::RunEvent::Exit = event {
+            tauri::RunEvent::Exit => {
+                log::info!("Ultimate Notch is exiting");
+                recovery::quitting();
                 controls::reset_warmth();
                 dock::on_exit();
+                log::logger().flush();
             }
+            _ => {}
         });
 }
 

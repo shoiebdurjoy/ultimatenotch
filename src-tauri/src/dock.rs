@@ -83,6 +83,12 @@ pub fn dock_start_menu() {
     crate::platform::open_start_menu();
 }
 
+/// Opens Task View: every running window, as the taskbar's button does.
+#[tauri::command]
+pub fn dock_task_view() {
+    crate::platform::open_task_view();
+}
+
 fn restore_taskbar() {
     if HID_TASKBAR.swap(false, Ordering::Relaxed) {
         crate::platform::set_taskbar_autohide(false);

@@ -213,3 +213,80 @@ body,
 .dock-recent {
   display: flex;
 }
+
+/* The Mac look: large sharp icons on a shorter shelf, rising above it as
+   they magnify; no hover tiles, only the running dot. */
+.dock {
+  height: 62px;
+  padding: 0 10px;
+  border-radius: 22px;
+  align-items: flex-end;
+  padding-bottom: 7px;
+  overflow: visible;
+}
+.dock-start {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+}
+.dock-start:hover,
+.dock-app:hover,
+.dock-app--active {
+  background: none;
+}
+.dock-apps {
+  align-items: flex-end;
+  gap: 6px;
+  height: 48px;
+}
+.dock-sep {
+  align-self: center;
+  height: 36px;
+  margin: 0 3px;
+  background: rgba(255, 255, 255, 0.22);
+}
+.dock-apps .dock-sep {
+  align-self: flex-end;
+  margin-bottom: 6px;
+}
+.dock-clock {
+  align-self: center;
+}
+.dock-app {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 0;
+  touch-action: none;
+}
+.dock-face {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+.dock-app img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: auto;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
+  pointer-events: none;
+}
+.dock-letter {
+  width: 86%;
+  height: 86%;
+  border-radius: 22%;
+}
+.dock-dot {
+  bottom: -6px;
+}
+.dock-pop {
+  bottom: 92px;
+}
+.dock-pop-name {
+  padding: 2px 6px;
+  color: #fff;
+  font-size: 12.5px;
+  text-transform: none;
+}

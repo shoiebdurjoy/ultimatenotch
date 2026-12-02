@@ -44,7 +44,7 @@ pub use controls::{
 };
 pub use crash::install_crash_logger;
 pub use windows_list::{app_windows, focus_or_minimize, window_icon_png};
-pub use display::{deck_type, set_taskbar_visible, open_start_menu, set_taskbar_autohide, taskbar_autohide, attach_to_desktop, desktop_covered, deck_input, round_window, brightness, power_mode, set_brightness, set_power_mode, set_warmth, warmth};
+pub use display::{deck_type, set_taskbar_visible, open_start_menu, open_task_view, set_taskbar_autohide, taskbar_autohide, attach_to_desktop, desktop_covered, deck_input, round_window, brightness, power_mode, set_brightness, set_power_mode, set_warmth, warmth};
 pub use file_drop::watch_file_drops;
 pub use island::reassert_topmost as raise_island;
 pub use island::{

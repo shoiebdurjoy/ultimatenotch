@@ -511,6 +511,21 @@ pub fn open_start_menu() {
     unsafe { SendInput(&[key(false), key(true)], size_of::<INPUT>() as i32) };
 }
 
+/// Opens Task View (every open window, as Win+Tab shows it).
+pub fn open_task_view() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_LWIN, VK_TAB,
+    };
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, time: 0, dwExtraInfo: 0 },
+        },
+    };
+    // SAFETY: four fully built inputs.
+    unsafe { SendInput(&[key(VK_LWIN, false), key(VK_TAB, false), key(VK_TAB, true), key(VK_LWIN, true)], size_of::<INPUT>() as i32) };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

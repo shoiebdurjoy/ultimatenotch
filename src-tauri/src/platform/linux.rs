@@ -325,6 +325,7 @@ pub fn taskbar_autohide() -> bool {
 pub fn set_taskbar_autohide(_on: bool) {}
 
 pub fn open_start_menu() {}
+pub fn open_task_view() {}
 
 pub fn set_island_glass(_window: &tauri::WebviewWindow, _on: bool) {}
 
