@@ -50,8 +50,10 @@ export function useGlassShape(on: boolean, selector: string, hidden = false): vo
     schedule();
     // The island also slides (rising in, hiding up): a light check while
     // that settles after a change, then nothing.
-    const settle = window.setInterval(schedule, 120);
-    const stopSettle = window.setTimeout(() => window.clearInterval(settle), 4000);
+    // A cheap check four times a second (one measure, no message unless
+    // the shape changed): the glass never stays at an old size.
+    const settle = window.setInterval(schedule, 250);
+    const stopSettle = 0;
     return () => {
       observer.disconnect();
       window.clearInterval(retry);

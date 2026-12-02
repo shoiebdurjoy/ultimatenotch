@@ -25,8 +25,9 @@ static HID_TASKBAR: AtomicBool = AtomicBool::new(false);
 #[tauri::command]
 pub fn dock_set(app: AppHandle, on: bool, hide_taskbar: bool) -> Result<(), String> {
     if !on {
+        // Hidden, not destroyed: turned on again, it comes straight back.
         if let Some(w) = app.get_webview_window(LABEL) {
-            let _ = w.destroy();
+            let _ = w.hide();
         }
         restore_taskbar();
         return Ok(());
@@ -55,7 +56,8 @@ pub fn dock_set(app: AppHandle, on: bool, hide_taskbar: bool) -> Result<(), Stri
     let at = tauri::PhysicalPosition::new(x.round() as i32, y.round() as i32);
     // Already shown: only moved (the taskbar was hidden or shown again).
     if let Some(window) = app.get_webview_window(LABEL) {
-        return window.set_position(at).map_err(|e| e.to_string());
+        window.set_position(at).map_err(|e| e.to_string())?;
+        return window.show().map_err(|e| e.to_string());
     }
     let window = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("dock.html".into()))
         .title("Ultimate Notch dock")

@@ -45,7 +45,8 @@
   /* One even tint, the same closed and open: glass, not two layers. */
   --island-sheen-top: rgba(16, 16, 20, 0.52);
   --island-sheen-bottom: rgba(16, 16, 20, 0.52);
-  --island-rim: rgba(255, 255, 255, 0.22);
+  /* No outline: real glass has no drawn border. */
+  --island-rim: transparent;
 }
 
 .island-svg path {
@@ -83,21 +84,7 @@
 /* Light caught by the glass: a bright upper edge fading down the sides,
    a brighter lower rim, and white text lifted off whatever is behind. */
 :root[data-island-theme="glass"] .island-clip::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1.2px;
-  pointer-events: none;
-  /* No rim where the notch meets the screen's edge: only a soft catch of
-     light along the lower curve, as on real glass. */
-  background: linear-gradient(to bottom, transparent 0%, transparent 50%, rgba(255, 255, 255, 0.08) 75%, rgba(255, 255, 255, 0.22) 100%);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  z-index: 3;
+  content: none;
 }
 
 :root[data-island-theme="glass"] .island-view {
