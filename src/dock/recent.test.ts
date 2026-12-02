@@ -56,10 +56,10 @@ describe("pins by path", () => {
 });
 
 describe("fitSize", () => {
-  it("keeps full-size icons while they fit, then shrinks, never below 30", () => {
-    expect(fitSize(10)).toBe(48);
-    expect(fitSize(24)).toBeLessThan(48);
-    expect(fitSize(200)).toBe(30);
+  it("keeps full-size icons while they fit, then shrinks, never below 26", () => {
+    expect(fitSize(10)).toBe(40);
+    expect(fitSize(24)).toBeLessThan(40);
+    expect(fitSize(200)).toBe(26);
   });
 });
 

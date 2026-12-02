@@ -25,10 +25,10 @@ import "./dock.css";
 const spring = { type: "spring", stiffness: 520, damping: 30 } as const;
 const POLL_MS = 1500;
 /** Icon size at rest and right under the pointer, as on a Mac. */
-const BASE = 48;
-const PEAK = 78;
+const BASE = 40;
+const PEAK = 65;
 /** The largest icon size, for the room the region opens above the pill. */
-const SIZES_MAX = 64;
+const SIZES_MAX = 50;
 /** Auto-hide waits this long after the Dock was last used. */
 const IDLE_HIDE_MS = 60_000;
 /** The window's width the Dock may fill (its window is 1200 px wide). */
@@ -37,18 +37,18 @@ const ROOM = 1160;
 const CHROME = 150;
 
 /**
- * The icons' size at rest for `count` apps: 46 px while they fit, then
- * smaller (down to 30 px) so the Dock never runs off its room, as a Mac's
+ * The icons' size at rest for `count` apps: `max` while they fit, then
+ * smaller (down to 26 px) so the Dock never runs off its room, as a Mac's
  * shrinks when it fills.
  */
 export function fitSize(count: number, room = ROOM, max = BASE): number {
   const gap = 10;
   const each = (room - CHROME) / Math.max(1, count) - gap;
-  return Math.max(30, Math.min(max, Math.floor(each)));
+  return Math.max(26, Math.min(max, Math.floor(each)));
 }
 
 /** The icon size each Dock size asks for. */
-export const SIZES = { small: 40, medium: 48, large: 64 } as const;
+export const SIZES = { small: 32, medium: 40, large: 50 } as const;
 
 /** How far (px) the magnification reaches either side of the pointer. */
 const REACH = 150;
