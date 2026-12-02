@@ -6,6 +6,8 @@
  *
  * A click brings an app forward (or minimizes it when it is in front); an
  * app that is not open bounces while it starts. Hovering lists its windows.
+ * The ^ by the clock opens Windows' hidden icons (apps running in the
+ * background), as the taskbar's does.
  * Right-click: Keep in Dock / Remove from Dock. Drag a pinned app up and out
  * of the Dock to remove it. Pins are saved in the settings, so they stay.
  * The open windows are read every 1.5 s, one cheap Windows call.
@@ -13,6 +15,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import { AnimatePresence, motion, useMotionValue, useSpring, useTransform, type MotionValue } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { listen } from "@tauri-apps/api/event";
 import { getLauncherApps, getLauncherRecent, launchApp, type LauncherApp } from "../ipc/launcher";
 import { updateSettings, useSettings } from "../settings/store";
 import { useGlassShape } from "../island/glass";
@@ -22,11 +26,34 @@ const spring = { type: "spring", stiffness: 520, damping: 30 } as const;
 const POLL_MS = 1500;
 /** Icon size at rest and right under the pointer, as on a Mac. */
 const BASE = 48;
-const PEAK = 76;
+const PEAK = 78;
+/** The largest icon size, for the room the region opens above the pill. */
+const SIZES_MAX = 64;
+/** Auto-hide waits this long after the Dock was last used. */
+const IDLE_HIDE_MS = 60_000;
+/** The window's width the Dock may fill (its window is 1200 px wide). */
+const ROOM = 1160;
+/** Width the Dock takes besides its icons: Start, the ^, dividers, padding. */
+const CHROME = 150;
+
+/**
+ * The icons' size at rest for `count` apps: 46 px while they fit, then
+ * smaller (down to 30 px) so the Dock never runs off its room, as a Mac's
+ * shrinks when it fills.
+ */
+export function fitSize(count: number, room = ROOM, max = BASE): number {
+  const gap = 10;
+  const each = (room - CHROME) / Math.max(1, count) - gap;
+  return Math.max(30, Math.min(max, Math.floor(each)));
+}
+
+/** The icon size each Dock size asks for. */
+export const SIZES = { small: 40, medium: 48, large: 64 } as const;
+
 /** How far (px) the magnification reaches either side of the pointer. */
 const REACH = 150;
 /** Room above the pill the region opens while the pointer is on it. */
-const LIFT = PEAK - BASE + 12;
+const LIFT = Math.round(SIZES_MAX * (PEAK / BASE)) - 30 + 12;
 
 /** Mirrors `DockWindow` in `src-tauri/src/dock.rs`. */
 export interface DockWindow {
@@ -39,7 +66,13 @@ export interface DockWindow {
 }
 
 /** Programs whose file name differs from their Start menu name. */
-const ALIASES: Record<string, string> = { msedge: "edge", code: "visual studio code", explorer: "file explorer", winword: "word", powerpnt: "powerpoint" };
+const ALIASES: Record<string, string> = {
+  msedge: "edge",
+  code: "visual studio code",
+  explorer: "file explorer",
+  winword: "word",
+  powerpnt: "powerpoint",
+};
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
@@ -62,7 +95,15 @@ export function pinned(apps: LauncherApp[], names: string[]): LauncherApp[] {
   return out.slice(0, 16);
 }
 
-/** The sharp, large version of an icon (the backend serves 128 px). */
+/** A pin kept by its path ("C:\…\app.exe") rather than an app's name. */
+export const isPath = (pin: string) => /^[a-z]:[\\/]/i.test(pin) || pin.startsWith("\\\\");
+/** "C:\Apps\Tool.lnk" → "Tool". */
+export const stemOf = (path: string) => (path.split(/[\\/]/).pop() ?? path).replace(/\.[^.]+$/, "");
+
+/** An icon at exactly `px` device pixels: Windows' own drawing for that size. */
+export const sized = (icon: string, px: number) => (icon && !icon.includes("@") ? `${icon}@s${Math.round(px)}` : icon);
+
+/** The sharp, large version of an icon (the backend serves 256 px). */
 export const hd = (icon: string) => (icon && !icon.endsWith("@hd") ? `${icon}@hd` : icon);
 
 /** When each program was last opened: the Dock's Recent, kept across restarts. */
@@ -105,6 +146,27 @@ export function recentApps(apps: LauncherApp[], launched: LauncherApp[], seen: S
   return out;
 }
 
+/**
+ * Apps running in the background: a program of theirs runs, but no window
+ * shows (Slack, Discord or Steam in the tray). Matched on the whole name,
+ * so system helpers do not show up.
+ */
+const SHELL = new Set(["explorer", "shellexperiencehost", "startmenuexperiencehost", "searchhost"]);
+
+export function backgroundApps(apps: LauncherApp[], processes: string[], windowExes: string[]): LauncherApp[] {
+  // Windows' own shell always runs: never "in the background".
+  const running = new Set(processes.map(squash).filter((p) => p.length >= 4 && !SHELL.has(p)));
+  return apps
+    .filter((a) => {
+      const name = squash(a.name);
+      // The program's whole name only: "steam" is Steam, never "Steam
+      // Support Center"; "system" is no app.
+      const hit = [...running].some((p) => p === name || name === squash(ALIASES[p] ?? ""));
+      return hit && !windowExes.some((exe) => sameApp(a.name, exe));
+    })
+    .slice(0, 12);
+}
+
 /** Adds an app to the pins (once, at the end), or takes it out. */
 export function withPin(names: string[], name: string, keep: boolean): string[] {
   const rest = names.filter((n) => n.trim().toLowerCase() !== name.toLowerCase());
@@ -112,20 +174,20 @@ export function withPin(names: string[], name: string, keep: boolean): string[] 
 }
 
 const setPins = (change: (names: string[]) => string[]) =>
-  updateSettings((s) => ({ ...s, widgets: { ...s.widgets, dockApps: change(s.widgets.dockApps) } })).catch(() => {});
+  updateSettings((s) => ({
+    ...s,
+    widgets: { ...s.widgets, dockApps: change(s.widgets.dockApps) },
+  })).catch(() => {});
 
-function useClock(): string {
-  const [now, setNow] = useState(() => new Date());
+/** The screen's pixel ratio, again when the Dock moves to another screen. */
+function useDpr(): number {
+  const [dpr, setDpr] = useState(() => window.devicePixelRatio || 1);
   useEffect(() => {
-    let t: ReturnType<typeof setTimeout>;
-    const tick = () => {
-      setNow(new Date());
-      t = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 20);
-    };
-    t = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 20);
-    return () => clearTimeout(t);
+    const update = () => setDpr(window.devicePixelRatio || 1);
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
   }, []);
-  return now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return dpr;
 }
 
 function useWindows(): DockWindow[] {
@@ -163,6 +225,10 @@ interface Tile {
   /** The app to start; null when only a window is known. */
   app: LauncherApp | null;
   isPinned: boolean;
+  /** What the settings keep for it (an app's name or a program's path). */
+  pinName: string | null;
+  /** A program kept by its path (dropped on the Dock). */
+  path?: string;
   windows: DockWindow[];
 }
 
@@ -174,8 +240,10 @@ function Icon({
   onHover,
   onMenu,
   onDrag,
+  base,
 }: {
   tile: Tile;
+  base: number;
   bouncing: boolean;
   pointer: MotionValue<number>;
   onOpen: (tile: Tile) => void;
@@ -191,13 +259,19 @@ function Icon({
   const running = tile.windows.length > 0;
   const active = tile.windows.some((w) => w.active);
   // Magnification: the icon's size follows the pointer's distance.
+  const baseRef = useRef(base);
+  baseRef.current = base;
   const target = useTransform(pointer, (x) => {
+    const base = baseRef.current;
     const r = ref.current?.getBoundingClientRect();
-    if (!r || !Number.isFinite(x)) return BASE;
+    if (!r || !Number.isFinite(x)) return base;
     const t = Math.max(0, 1 - Math.abs(x - (r.left + r.width / 2)) / REACH);
-    return BASE + (PEAK - BASE) * (0.5 - 0.5 * Math.cos(Math.PI * t));
+    const peak = Math.round(base * (PEAK / BASE));
+    return base + (peak - base) * (0.5 - 0.5 * Math.cos(Math.PI * t));
   });
   const size = useSpring(target, { stiffness: 420, damping: 32, mass: 0.4 });
+  const bigOpacity = useTransform(size, (v) => (v > baseRef.current + 1.5 ? 1 : 0));
+  const dpr = useDpr();
 
   const down = (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 || !tile.isPinned) return;
@@ -215,8 +289,8 @@ function Icon({
     const d = drag.current;
     drag.current = null;
     // Dragged up out of the Dock: removed, with a puff.
-    if (d?.moved && lift.get() < -56 && tile.app) {
-      const name = tile.app.name;
+    if (d?.moved && lift.get() < -56 && tile.pinName) {
+      const name = tile.pinName;
       setLeaving(true);
       setTimeout(() => setPins((names) => withPin(names, name, false)), 220);
       onDrag(false);
@@ -232,7 +306,7 @@ function Icon({
       className={`dock-app ${active ? "dock-app--active" : ""}`}
       aria-label={tile.name}
       style={{ width: size, height: size, y: lift }}
-      animate={leaving ? { opacity: 0, scale: 0.3, filter: "blur(6px)" } : { opacity: 1, scale: 1, filter: "blur(0px)" }}
+      animate={leaving ? { opacity: 0, scale: 0.3 } : { opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.3 }}
       whileTap={{ scale: 0.92 }}
       transition={{ duration: 0.2 }}
@@ -259,12 +333,28 @@ function Icon({
       <motion.span
         className="dock-face"
         animate={{ y: bouncing ? -14 : 0 }}
-        transition={bouncing ? { y: { duration: 0.34, repeat: Infinity, repeatType: "reverse", ease: "easeOut" } } : spring}
+        transition={
+          bouncing
+            ? {
+                y: {
+                  duration: 0.34,
+                  repeat: Infinity,
+                  repeatType: "reverse",
+                  ease: "easeOut",
+                },
+              }
+            : spring
+        }
       >
         {failed || !tile.icon ? (
           <span className="dock-letter">{tile.name.slice(0, 1).toUpperCase()}</span>
         ) : (
-          <img src={hd(tile.icon)} alt="" draggable={false} decoding="async" onError={() => setFailed(true)} />
+          <>
+            {/* At rest: drawn by Windows at exactly this size, no resampling. */}
+            <img src={sized(tile.icon, base * dpr)} alt="" draggable={false} decoding="async" onError={() => setFailed(true)} />
+            {/* Magnified: the 256 px drawing fades in on top, sharp as it grows. */}
+            <motion.img className="dock-face-big" src={hd(tile.icon)} alt="" draggable={false} decoding="async" style={{ opacity: bigOpacity }} />
+          </>
         )}
       </motion.span>
       {running && <motion.span className="dock-dot" initial={{ opacity: 0, scale: 0 }} animate={{ opacity: 1, scale: 1 }} />}
@@ -281,6 +371,8 @@ export function Dock() {
   // The app under the pointer, and where its window list goes.
   const [hover, setHover] = useState<{ key: string; x: number } | null>(null);
   const [menu, setMenu] = useState<{ key: string; x: number } | null>(null);
+  // The ^ list: apps running in the background, read when it opens.
+  const [tray, setTray] = useState<{ x: number; apps: LauncherApp[] } | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const popRef = useRef<HTMLDivElement>(null);
   const [bouncing, setBouncing] = useState<Record<string, number>>({});
@@ -289,16 +381,85 @@ export function Dock() {
   const pointer = useMotionValue(Infinity);
   // While the pointer is on the Dock, the region opens above it for the
   // magnified icons.
-  const [hot, setHot] = useState(false);
+  const [hot, setHotNow] = useState(false);
+  // Auto-hide, as on a Mac: the Dock leaves a moment after the pointer
+  // does, and comes back when it touches the screen's bottom edge.
+  const leaveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // `hot`: the pointer is on the Dock now. `recent`: it was, within the
+  // last minute; only that keeps an auto-hiding Dock up.
+  // Shown at start, then hidden after a minute unused.
+  const [recentUse, setRecentUse] = useState(true);
+  useEffect(() => {
+    leaveTimer.current = setTimeout(() => setRecentUse(false), IDLE_HIDE_MS);
+    return () => clearTimeout(leaveTimer.current);
+  }, []);
+  const setHot = (on: boolean) => {
+    clearTimeout(leaveTimer.current);
+    setHotNow(on);
+    if (on) setRecentUse(true);
+    else leaveTimer.current = setTimeout(() => setRecentUse(false), IDLE_HIDE_MS);
+  };
   // While a pinned icon is dragged up, the whole room above takes the pointer.
   const [dragging, setDragging] = useState(false);
-  const time = useClock();
   const [launched, setLaunched] = useState<LauncherApp[]>([]);
   const [seen, setSeen] = useState<Seen>(loadSeen);
   const lastExes = useRef<string[] | null>(null);
+  // Icons of the programs kept by their path.
+  const [pathIcons, setPathIcons] = useState<Record<string, string>>({});
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    for (const name of names) {
+      if (!isPath(name) || asked.current.has(name)) continue;
+      asked.current.add(name);
+      invoke<string>("dock_path_icon", { path: name })
+        .then((icon) => setPathIcons((m) => ({ ...m, [name]: icon })))
+        .catch(() => setPathIcons((m) => ({ ...m, [name]: "" })));
+    }
+  }, [names]);
+  // Any app dropped on the Dock is kept there: by its Start menu name when
+  // it has one (a shortcut named like it), else by its path.
+  const [dropping, setDropping] = useState(false);
+  // Out of the way while a full-screen app (a game, a film) is in front.
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    invoke<boolean>("get_fullscreen")
+      .then(setAway)
+      .catch(() => {});
+    const stop = listen<boolean>("system://fullscreen", (e) => setAway(e.payload));
+    return () => {
+      stop.then((f) => f()).catch(() => {});
+    };
+  }, []);
+  const appsRef = useRef(apps);
+  appsRef.current = apps;
+  useEffect(() => {
+    const stop = getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === "enter" || p.type === "over") setDropping(true);
+      else if (p.type === "leave") setDropping(false);
+      else if (p.type === "drop") {
+        setDropping(false);
+        const wanted = p.paths.filter((x) => /\.(exe|lnk|url|appref-ms)$/i.test(x)).slice(0, 8);
+        if (wanted.length === 0) return;
+        setPins((n) => {
+          let next = n;
+          for (const path of wanted) {
+            const named = appsRef.current.find((a) => a.name.toLowerCase() === stemOf(path).toLowerCase());
+            next = withPin(next, named ? named.name : path, true);
+          }
+          return next;
+        });
+      }
+    });
+    return () => {
+      stop.then((f) => f()).catch(() => {});
+    };
+  }, []);
 
   useEffect(() => {
-    getLauncherApps().then(setApps).catch(() => {});
+    getLauncherApps()
+      .then(setApps)
+      .catch(() => {});
   }, []);
   // The dock draws its own frosted pill: no glass layer under it.
   useGlassShape(false, ".dock");
@@ -308,7 +469,9 @@ export function Dock() {
   // Programs that open are remembered (when they opened), and the
   // launcher's recent list read again, whenever the open windows change.
   useEffect(() => {
-    getLauncherRecent().then(setLaunched).catch(() => {});
+    getLauncherRecent()
+      .then(setLaunched)
+      .catch(() => {});
     const exes = [...new Set(windows.map((w) => w.exe).filter(Boolean))];
     // The first list after a start: open already, not newly opened.
     const before = lastExes.current ?? exes;
@@ -336,18 +499,78 @@ export function Dock() {
       own.forEach((w) => used.add(w.id));
       return own;
     };
-    const out: Tile[] = pins.map((p) => ({ key: `pin:${p.key}`, name: p.name, icon: p.icon, app: p, isPinned: true, windows: claim(p) }));
-    const recent: Tile[] = recentApps(apps, launched, seen, pins).map((a) => ({ key: `recent:${a.key}`, name: a.name, icon: a.icon, app: a, isPinned: false, windows: claim(a) }));
+    const out: Tile[] = [];
+    for (const name of names) {
+      if (out.length >= 16) break;
+      if (isPath(name)) {
+        const stem = stemOf(name);
+        const own = windows.filter((w) => !used.has(w.id) && sameApp(stem, w.exe));
+        own.forEach((w) => used.add(w.id));
+        out.push({
+          key: `path:${name}`,
+          name: stem,
+          icon: pathIcons[name] ?? "",
+          app: null,
+          isPinned: true,
+          pinName: name,
+          path: name,
+          windows: own,
+        });
+        continue;
+      }
+      const p = pins.find((a) => a.name.toLowerCase() === name.trim().toLowerCase()) ?? pins.find((a) => a.name.toLowerCase().startsWith(name.trim().toLowerCase()));
+      if (p && !out.some((t) => t.app?.key === p.key))
+        out.push({
+          key: `pin:${p.key}`,
+          name: p.name,
+          icon: p.icon,
+          app: p,
+          isPinned: true,
+          pinName: name,
+          windows: claim(p),
+        });
+    }
+    const recent: Tile[] = recentApps(apps, launched, seen, pins)
+      .filter((a) => !names.some((n) => isPath(n) && sameApp(stemOf(n), squash(a.name))))
+      .map((a) => ({
+        key: `recent:${a.key}`,
+        name: a.name,
+        icon: a.icon,
+        app: a,
+        isPinned: false,
+        pinName: null,
+        windows: claim(a),
+      }));
     const rest = new Map<string, Tile>();
     for (const w of windows) {
       if (used.has(w.id)) continue;
       const app = apps.find((a) => sameApp(a.name, w.exe)) ?? null;
-      const t = rest.get(w.app) ?? { key: `run:${w.app}`, name: app?.name ?? w.exe, icon: app?.icon ?? w.icon, app, isPinned: false, windows: [] };
+      const t = rest.get(w.app) ?? {
+        key: `run:${w.app}`,
+        name: app?.name ?? w.exe,
+        icon: app?.icon ?? w.icon,
+        app,
+        isPinned: false,
+        pinName: null,
+        windows: [],
+      };
       t.windows.push(w);
       rest.set(w.app, t);
     }
     return { pins: out, running: [...rest.values()].slice(0, 12), recent };
-  }, [apps, names, windows, launched, seen]);
+  }, [apps, names, windows, launched, seen, pathIcons]);
+  // Parked: hidden and done sliding. Only then does the click area shrink
+  // to the edge, so the slide is never cut off.
+  const [parked, setParked] = useState(false);
+  const shown = !away && (!settings.widgets.dockAutoHide || hot || recentUse || !!hover || !!menu || !!tray || dragging || dropping);
+  const base = fitSize(tiles.pins.length + tiles.running.length + tiles.recent.length, ROOM, SIZES[settings.widgets.dockSize] ?? BASE);
+  // A new size at rest: the pointer value is touched so every icon
+  // measures again and springs to it.
+  useEffect(() => {
+    if (hot) return;
+    pointer.set(Number.NEGATIVE_INFINITY);
+    pointer.set(Infinity);
+  }, [base, hot, pointer]);
   const all = useMemo(() => [...tiles.pins, ...tiles.running, ...tiles.recent], [tiles]);
 
   // A bounce ends when the app's window shows, or after 6 s.
@@ -377,13 +600,36 @@ export function Dock() {
     const el = dockRef.current;
     if (!el) return;
     const send = () => {
-      const pill = el.getBoundingClientRect();
+      // The pill's resting place (its layout, not the slide in progress):
+      // the region is right from the first frame of the slide up.
+      const pill = { left: el.offsetLeft - el.offsetWidth / 2, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
       const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+      if (away) {
+        // Hidden: nothing of the Dock takes a click.
+        if (lastRegion.current !== "away") {
+          lastRegion.current = "away";
+          invoke("dock_region", { rects: [] }).catch(() => {});
+        }
+        return;
+      }
+      if (!shown && parked) {
+        // Hidden below the edge: a thin strip on the edge brings it back.
+        const w = el.offsetWidth;
+        const strip = [[window.innerWidth / 2 - w / 2, window.innerHeight - 3, w, 3, 0]];
+        const key = `strip:${Math.round(w)}`;
+        if (key !== lastRegion.current) {
+          lastRegion.current = key;
+          invoke("dock_region", { rects: strip }).catch(() => {});
+        }
+        return;
+      }
       const rects: number[][] = [[pill.left, pill.top, pill.width, pill.height, radius]];
+      // The edge under it stays live, so resting there keeps it up.
+      if (settings.widgets.dockAutoHide) rects.push([pill.left, window.innerHeight - 3, pill.width, 3, 0]);
       if (dragging) rects.push([pill.left, 0, pill.width, pill.top + radius, 0]);
       else if (hot) rects.push([pill.left, pill.top - LIFT, pill.width, LIFT + radius, 0]);
       const pop = popRef.current;
-      const at = menu ?? hover;
+      const at = tray ?? menu ?? hover;
       if (pop && at) {
         const w = pop.offsetWidth;
         rects.push([at.x - w / 2, pop.offsetTop, w, pop.offsetHeight, 16]);
@@ -412,9 +658,9 @@ export function Dock() {
       clearTimeout(later);
       cancelAnimationFrame(frame);
     };
-  }, [hover, menu, hot, dragging]);
+  }, [hover, menu, tray, hot, dragging, away, shown, parked, settings.widgets.dockAutoHide]);
 
-  const hovered = !menu && hover ? all.find((t) => t.key === hover.key) : undefined;
+  const hovered = !menu && !tray && hover ? all.find((t) => t.key === hover.key) : undefined;
   const menuTile = menu ? all.find((t) => t.key === menu.key) : undefined;
   const onHover = (tile: Tile | null, node: HTMLElement | null) => {
     clearTimeout(hideTimer.current);
@@ -434,10 +680,8 @@ export function Dock() {
     hideTimer.current = setTimeout(() => setMenu(null), 1500);
   };
   const pin = (tile: Tile, keep: boolean) => {
-    if (tile.app) {
-      const name = tile.app.name;
-      setPins((n) => withPin(n, name, keep));
-    }
+    const name = keep ? (tile.app?.name ?? tile.path) : tile.pinName;
+    if (name) setPins((n) => withPin(n, name, keep));
     setMenu(null);
   };
 
@@ -448,10 +692,11 @@ export function Dock() {
       const i = tile.windows.findIndex((w) => w.active);
       const target = i >= 0 && tile.windows.length > 1 ? tile.windows[(i + 1) % tile.windows.length] : tile.windows[0];
       invoke("dock_focus", { id: target.id }).catch(() => {});
-    } else if (tile.app) {
+    } else if (tile.app || tile.path) {
       const key = tile.key;
       setBouncing((b) => ({ ...b, [key]: Date.now() }));
-      launchApp(tile.app.key).catch(() => {});
+      if (tile.app) launchApp(tile.app.key).catch(() => {});
+      else invoke("dock_open_path", { path: tile.path }).catch(() => {});
     }
   };
 
@@ -464,16 +709,53 @@ export function Dock() {
       initial={{ opacity: 0, y: 4, scale: 0.97 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       // A breath of delay: the region is in place before it shows.
-      transition={{ opacity: { duration: 0.16, delay: 0.06 }, y: { type: "spring", stiffness: 600, damping: 38, delay: 0.06 } }}
+      transition={{
+        opacity: { duration: 0.16, delay: 0.06 },
+        y: { type: "spring", stiffness: 600, damping: 38, delay: 0.06 },
+      }}
       onMouseEnter={() => clearTimeout(hideTimer.current)}
-      onMouseLeave={() => (menu ? setMenu(null) : onHover(null, null))}
+      onMouseLeave={() => (tray ? setTray(null) : menu ? setMenu(null) : onHover(null, null))}
     >
       {body}
     </motion.div>
   );
 
   let list: ReactNode = null;
-  if (menuTile && menu) {
+  if (tray) {
+    list = popover(
+      "tray",
+      tray.x,
+      <>
+        <div className="dock-pop-head">Running in the background</div>
+        {tray.apps.length === 0 ? (
+          <div className="dock-pop-empty">Nothing else is running.</div>
+        ) : (
+          tray.apps.map((a) => (
+            <button
+              key={a.key}
+              className="dock-pop-row"
+              onClick={() => {
+                launchApp(a.key).catch(() => {});
+                setTray(null);
+              }}
+            >
+              <img src={hd(a.icon)} alt="" draggable={false} />
+              <span>{a.name}</span>
+            </button>
+          ))
+        )}
+        <button
+          className="dock-pop-row dock-pop-more"
+          onClick={() => {
+            setTray(null);
+            invoke("dock_tray").catch(() => {});
+          }}
+        >
+          <span>All tray icons…</span>
+        </button>
+      </>,
+    );
+  } else if (menuTile && menu) {
     list = popover(
       `menu:${menuTile.key}`,
       menu.x,
@@ -482,7 +764,7 @@ export function Dock() {
         <button className="dock-pop-row" onClick={() => open(menuTile)}>
           <span>{menuTile.windows.length > 0 ? "Show" : "Open"}</span>
         </button>
-        {menuTile.app && (
+        {(menuTile.app || menuTile.pinName) && (
           <button className="dock-pop-row" onClick={() => pin(menuTile, !menuTile.isPinned)}>
             <span>{menuTile.isPinned ? "Remove from Dock" : "Keep in Dock"}</span>
           </button>
@@ -493,40 +775,54 @@ export function Dock() {
     list = popover(
       hovered.key,
       hover.x,
-      hovered.windows.length === 0 ? (
-        <div className="dock-pop-head dock-pop-name">{hovered.name}</div>
-      ) : (
-        <>
-          <div className="dock-pop-head">{hovered.name}</div>
-          {hovered.windows.slice(0, 8).map((w) => (
-            <button
-              key={w.id}
-              className={`dock-pop-row ${w.active ? "dock-pop-row--on" : ""}`}
-              onClick={() => {
-                invoke("dock_focus", { id: w.id }).catch(() => {});
-                setHover(null);
-              }}
-            >
-              <img src={w.icon} alt="" draggable={false} />
-              <span>{w.title || hovered.name}</span>
+      <>
+        <div className="dock-pop-title">
+          <span className={hovered.windows.length === 0 ? "dock-pop-name" : "dock-pop-head"}>{hovered.name}</span>
+          {(hovered.app || hovered.pinName) && (
+            // One click keeps a running app in the Dock for good, or takes it out.
+            <button className="dock-pop-pin" onClick={() => pin(hovered, !hovered.isPinned)} title={hovered.isPinned ? "Remove from Dock" : "Keep in Dock"}>
+              {hovered.isPinned ? "Unpin" : "Pin"}
             </button>
-          ))}
-        </>
-      ),
+          )}
+        </div>
+        {hovered.windows.slice(0, 8).map((w) => (
+          <button
+            key={w.id}
+            className={`dock-pop-row ${w.active ? "dock-pop-row--on" : ""}`}
+            onClick={() => {
+              invoke("dock_focus", { id: w.id }).catch(() => {});
+              setHover(null);
+            }}
+          >
+            <img src={w.icon} alt="" draggable={false} />
+            <span>{w.title || hovered.name}</span>
+          </button>
+        ))}
+      </>,
     );
   }
 
-  const icon = (t: Tile) => <Icon key={t.key} tile={t} bouncing={t.key in bouncing} pointer={pointer} onOpen={open} onHover={onHover} onMenu={onMenu} onDrag={setDragging} />;
+  const icon = (t: Tile) => <Icon key={t.key} tile={t} bouncing={t.key in bouncing} pointer={pointer} onOpen={open} onHover={onHover} onMenu={onMenu} onDrag={setDragging} base={base} />;
 
   return (
     <>
       {list}
+      {!away && settings.widgets.dockAutoHide && (
+        // The screen's bottom edge: touching it brings the Dock up and keeps
+        // it there while the pointer rests on it.
+        <div className="dock-trigger" onMouseEnter={() => setHot(true)} onMouseLeave={() => setHot(false)} onDragEnter={() => setHot(true)} />
+      )}
       <motion.div
         ref={dockRef}
-        className="dock"
+        className={`dock ${dropping ? "dock--drop" : ""}`}
+        // Centered by motion itself: its y animation owns the transform.
+        style={{ x: "-50%", ["--icon" as string]: `${base}px` }}
         initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.3 }}
+        animate={away ? { opacity: 0, y: 120 } : shown ? { opacity: 1, y: 0 } : { opacity: 1, y: base + 80 }}
+        // As on a Mac: a smooth ease out of sight, and back a little quicker.
+        transition={shown ? { duration: 0.32, ease: [0.22, 1, 0.36, 1] } : { duration: 0.42, ease: [0.4, 0, 0.2, 1] }}
+        onAnimationStart={() => setParked(false)}
+        onAnimationComplete={() => setParked(!shown)}
         onMouseMove={(e) => pointer.set(e.clientX)}
         onMouseEnter={() => setHot(true)}
         onMouseLeave={() => {
@@ -539,27 +835,58 @@ export function Dock() {
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
-        <motion.button className="dock-start" title="Start" whileTap={{ scale: 0.9 }} transition={spring} onClick={() => invoke("dock_start_menu").catch(() => {})}>
-          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="currentColor" d="M3 3h8.5v8.5H3zM12.5 3H21v8.5h-8.5zM3 12.5h8.5V21H3zM12.5 12.5H21V21h-8.5z" />
-          </svg>
-        </motion.button>
-        <motion.button className="dock-start" title="Task View: all open windows" aria-label="Task View" whileTap={{ scale: 0.9 }} transition={spring} onClick={() => invoke("dock_task_view").catch(() => {})}>
-          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="3" y="5" width="11" height="14" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
-            <path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" d="M17.5 7v10M21 9v6" />
+        <motion.button className="dock-start dock-start--tile" title="Start" whileTap={{ scale: 0.9 }} transition={spring} onClick={() => invoke("dock_start_menu").catch(() => {})}>
+          <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="currentColor" d="M3.5 3.5h7.8v7.8H3.5zM12.7 3.5h7.8v7.8h-7.8zM3.5 12.7h7.8v7.8H3.5zM12.7 12.7h7.8v7.8h-7.8z" />
           </svg>
         </motion.button>
         <span className="dock-sep" />
-        <div className="dock-apps">
+        <div className="dock-apps" style={{ height: base }}>
           <AnimatePresence initial={false}>{tiles.pins.map(icon)}</AnimatePresence>
           {tiles.running.length > 0 && <span className="dock-sep" />}
           {tiles.running.map(icon)}
           {tiles.recent.length > 0 && <span className="dock-sep" title="Recent" />}
           <AnimatePresence initial={false}>{tiles.recent.map(icon)}</AnimatePresence>
         </div>
-        <span className="dock-sep" />
-        <span className="dock-clock">{time}</span>
+        <div className="dock-end">
+          <motion.button className="dock-start dock-tray dock-quick" title="Quick Settings: Wi-Fi, sound, Bluetooth" aria-label="Quick Settings" whileTap={{ scale: 0.9 }} transition={spring} onClick={() => invoke("dock_quick_settings").catch(() => {})}>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 15.9a5 5 0 0 1 6.8 0" />
+              <circle cx="12" cy="19" r="1.4" fill="currentColor" />
+            </svg>
+          </motion.button>
+          <motion.button
+            className="dock-start dock-tray"
+            title="Apps running in the background"
+            aria-label="Apps running in the background"
+            whileTap={{ scale: 0.9 }}
+            transition={spring}
+            onClick={(e) => {
+              if (tray) return setTray(null);
+              const r = e.currentTarget.getBoundingClientRect();
+              const x = Math.min(window.innerWidth - 130, r.left + r.width / 2);
+              invoke<string[]>("dock_processes")
+                .then((procs) => {
+                  setTray({
+                    x,
+                    apps: backgroundApps(
+                      apps,
+                      procs,
+                      windows.map((w) => w.exe),
+                    ),
+                  });
+                  // Closes unless the pointer reaches it.
+                  clearTimeout(hideTimer.current);
+                  hideTimer.current = setTimeout(() => setTray(null), 1500);
+                })
+                .catch(() => {});
+            }}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" d="M6 15l6-6 6 6" />
+            </svg>
+          </motion.button>
+        </div>
       </motion.div>
     </>
   );

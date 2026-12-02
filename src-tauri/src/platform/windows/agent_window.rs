@@ -79,6 +79,14 @@ pub fn short_path(path: &str) -> Option<String> {
 }
 
 /// Whether a process of this name (`claude.exe`) is running.
+/// The programs running now, by file name without ".exe" ("slack"), once each.
+pub fn process_names() -> Vec<String> {
+    let mut names: Vec<String> = processes().into_iter().map(|p| p.name.trim_end_matches(".exe").to_owned()).collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 pub fn process_running(name: &str) -> bool {
     let name = name.to_lowercase();
     processes().iter().any(|p| p.name == name)

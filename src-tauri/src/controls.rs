@@ -294,20 +294,23 @@ pub fn serve_icon(path: &str, responder: tauri::UriSchemeResponder) {
     let path = path.trim_start_matches('/');
     // `…@hd`: the Dock's large icon, from the program's file first (sharp
     // at any size), its window's small icon only when that fails.
-    let (path, hd) = match path.strip_suffix("@hd") {
-        Some(p) => (p, true),
-        None => (path, false),
+    let (path, sized) = match crate::launcher::icon_size_suffix(path) {
+        Some((p, size)) => (p, Some(size)),
+        None => (path, None),
     };
     let (key, window) = match path.split_once('~') {
         Some((k, w)) => (k.to_owned(), Some(w.to_owned())),
         None => (path.to_owned(), None),
     };
-    let cache = if hd { format!("{key}@hd") } else { key.clone() };
+    let cache = match sized {
+        Some(size) => format!("{key}@s{size}"),
+        None => key.clone(),
+    };
     std::thread::spawn(move || {
         let from_window = |w: Option<String>| w.and_then(|id| id.parse::<isize>().ok()).and_then(|id| platform::window_icon_png(id, 48));
         let png = ICONS.get_or_load(&cache, || {
-            if hd {
-                platform::file_thumbnail(&app_path(&key).ok()?, crate::launcher::HD_ICON_SIZE).or_else(|| from_window(window))
+            if let Some(size) = sized {
+                platform::file_thumbnail(&app_path(&key).ok()?, size).or_else(|| from_window(window))
             } else {
                 from_window(window).or_else(|| platform::file_thumbnail(&app_path(&key).ok()?, ICON_SIZE))
             }

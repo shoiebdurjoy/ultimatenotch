@@ -18,7 +18,7 @@ body,
   /* At the bottom of the window: the room above is for magnified icons. */
   position: absolute;
   left: 50%;
-  bottom: 3px;
+  bottom: 9px;
   backdrop-filter: none;
   transform: translateX(-50%);
   padding: 0 14px;
@@ -289,4 +289,236 @@ body,
   color: #fff;
   font-size: 12.5px;
   text-transform: none;
+}
+
+/* Room to breathe: an airier shelf, even gaps, quiet dividers, and the
+   clock with the hidden-icons ^ grouped at the end as on the taskbar. */
+.dock {
+  height: 64px;
+  gap: 10px;
+  padding: 0 14px 8px;
+  border-radius: 24px;
+}
+.dock-apps {
+  gap: 10px;
+  height: 46px;
+}
+.dock-app {
+  width: 46px;
+  height: 46px;
+}
+.dock-start {
+  width: 40px;
+  height: 46px;
+  color: rgba(255, 255, 255, 0.92);
+}
+.dock-sep {
+  height: 30px;
+  margin: 0 2px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.dock-apps .dock-sep {
+  margin: 0 4px 8px;
+}
+.dock-end {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 2px;
+  height: 46px;
+  margin-top: 8px;
+}
+.dock-end .dock-tray {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.75);
+}
+.dock-end .dock-tray:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.dock-clock {
+  padding: 0 4px 0 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+/* Sharp icons: no filter on the image (a filter makes the browser draw it
+   once small and stretch that picture as it magnifies). The shadow sits
+   under the icon on its own, and the image scales from its 128 px source
+   with high-quality sampling. */
+.dock-app img {
+  filter: none;
+  image-rendering: auto;
+}
+.dock-face {
+  position: relative;
+}
+
+/* A refined black shelf: a soft sheen on top, a hairline edge, a gentle
+   shadow under it, instead of a flat slab. */
+:root:not([data-island-theme="glass"]) .dock {
+  background: linear-gradient(180deg, rgba(44, 44, 50, 0.96), rgba(14, 14, 16, 0.97));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.1),
+    0 8px 24px rgba(0, 0, 0, 0.35);
+}
+:root[data-island-theme="graphite"] .dock {
+  background: linear-gradient(180deg, rgba(62, 62, 68, 0.96), rgba(34, 34, 38, 0.97));
+}
+
+/* Final look: an airy frosted shelf like a Mac's, no clock or text, Start
+   drawn as an icon tile like the apps, the hidden-icons ^ a quiet glyph. */
+.dock {
+  gap: 8px;
+  padding: 0 12px 9px;
+  height: 66px;
+  border-radius: 26px;
+}
+:root:not([data-island-theme="glass"]) .dock {
+  background: linear-gradient(180deg, rgba(46, 46, 52, 0.95), rgba(18, 18, 21, 0.97));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    0 12px 32px rgba(0, 0, 0, 0.4);
+}
+.dock-start--tile {
+  width: 46px;
+  height: 46px;
+  border-radius: 23%;
+  background: linear-gradient(160deg, #3aa0ff, #0a5fd8);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+.dock-start--tile:hover {
+  background: linear-gradient(160deg, #4aaaff, #1268e0);
+}
+.dock-sep {
+  width: 1px;
+  height: 34px;
+  background: rgba(255, 255, 255, 0.18);
+}
+.dock > .dock-sep {
+  align-self: flex-end;
+  margin: 0 2px 6px;
+}
+.dock-end {
+  margin: 0 0 0 -2px;
+  align-self: flex-end;
+  height: 46px;
+}
+.dock-end .dock-tray {
+  width: 22px;
+  height: 46px;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.55);
+}
+.dock-app {
+  border-radius: 22%;
+}
+/* Something dropped on the Dock: it glows to say it will keep it. */
+.dock--drop {
+  box-shadow:
+    inset 0 0 0 1.5px rgba(10, 132, 255, 0.9),
+    0 0 24px rgba(10, 132, 255, 0.45) !important;
+}
+
+/* Sized by the icons (--icon: small, medium or large, shrunk to fit). */
+.dock {
+  height: calc(var(--icon, 46px) + 20px);
+  border-radius: calc(var(--icon, 46px) * 0.55);
+}
+.dock-start--tile {
+  width: var(--icon, 46px);
+  height: var(--icon, 46px);
+}
+.dock-end,
+.dock-end .dock-tray {
+  height: var(--icon, 46px);
+}
+.dock-pop {
+  bottom: calc(var(--icon, 46px) * 1.6 + 18px);
+}
+
+/* The edge that brings a hidden Dock back (the region keeps only this). */
+.dock-trigger {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+}
+
+.dock-pop-row img {
+  width: 20px;
+  height: 20px;
+}
+.dock-pop-more {
+  margin-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0 0 10px 10px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+/* The card's title line: the app's name and its Pin / Unpin button. */
+.dock-pop-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-right: 2px;
+}
+.dock-pop-pin {
+  flex: none;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dock-pop-pin:hover {
+  background: #0a84ff;
+}
+
+/* Two drawings of each icon: the exact-size one at rest, the 256 px one on
+   top while magnified. Default sampling (the browser's best), no filters. */
+.dock-face {
+  position: relative;
+}
+.dock-face > img {
+  image-rendering: auto;
+}
+.dock-face > .dock-face-big {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The quiet buttons at the end: Quick Settings and the ^ list, as glyphs
+   with a soft circle on hover, never a box. */
+.dock-end .dock-tray {
+  width: 30px;
+  height: 30px;
+  align-self: center;
+  border: 0;
+  outline: none;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.7);
+}
+.dock-end .dock-tray:hover,
+.dock-end .dock-tray:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.dock-end {
+  gap: 4px;
+  align-items: center;
 }

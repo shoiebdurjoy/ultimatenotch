@@ -511,10 +511,25 @@ pub fn open_start_menu() {
     unsafe { SendInput(&[key(false), key(true)], size_of::<INPUT>() as i32) };
 }
 
-/// Opens Task View (every open window, as Win+Tab shows it).
-pub fn open_task_view() {
+/// Opens Windows' Quick Settings (Wi-Fi, sound, Bluetooth…), as Win+A does.
+pub fn open_quick_settings() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_A, VK_LWIN};
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, time: 0, dwExtraInfo: 0 },
+        },
+    };
+    // SAFETY: one batch that presses and releases both keys.
+    unsafe { SendInput(&[key(VK_LWIN, false), key(VK_A, false), key(VK_A, true), key(VK_LWIN, true)], size_of::<INPUT>() as i32) };
+}
+
+/// Opens the taskbar's hidden icons (the ^ by the clock): every app
+/// running in the background. Win+B puts the keyboard on that button and
+/// Enter opens it; this works while the taskbar is hidden too.
+pub fn open_tray_overflow() {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_LWIN, VK_TAB,
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_B, VK_LWIN, VK_RETURN,
     };
     let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
         r#type: INPUT_KEYBOARD,
@@ -522,8 +537,37 @@ pub fn open_task_view() {
             ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, time: 0, dwExtraInfo: 0 },
         },
     };
-    // SAFETY: four fully built inputs.
-    unsafe { SendInput(&[key(VK_LWIN, false), key(VK_TAB, false), key(VK_TAB, true), key(VK_LWIN, true)], size_of::<INPUT>() as i32) };
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow};
+    // One at a time: a double click must not close what the first opened.
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    // Whether the shell's taskbar has the keyboard now.
+    let shell_in_front = || {
+        // SAFETY: read-only queries into a local buffer.
+        unsafe {
+            let mut name = [0u16; 64];
+            let n = GetClassNameW(GetForegroundWindow(), &mut name).max(0) as usize;
+            let class = String::from_utf16_lossy(&name[..n]);
+            matches!(class.as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "TopLevelWindowForOverflowXamlIsland")
+        }
+    };
+    // SAFETY: fully built inputs; each batch presses and releases its keys.
+    unsafe {
+        SendInput(&[key(VK_LWIN, false), key(VK_B, false), key(VK_B, true), key(VK_LWIN, true)], size_of::<INPUT>() as i32);
+    }
+    // Enter only once the shell holds the keyboard, never into another app.
+    for _ in 0..14 {
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        if shell_in_front() {
+            // SAFETY: as above.
+            unsafe { SendInput(&[key(VK_RETURN, false), key(VK_RETURN, true)], size_of::<INPUT>() as i32) };
+            break;
+        }
+    }
+    BUSY.store(false, Ordering::Release);
 }
 
 #[cfg(test)]

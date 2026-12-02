@@ -69,7 +69,7 @@ pub fn changed(app: &AppHandle, previous: &Settings, now: &Settings) {
     if previous.peeks.mic != now.peeks.mic {
         crate::mic::apply_shortcut();
     }
-    if previous.widgets.desk != now.widgets.desk || previous.widgets.desk_hidden != now.widgets.desk_hidden {
+    if previous.widgets.desk != now.widgets.desk || previous.widgets.desk_hidden != now.widgets.desk_hidden || previous.widgets.dock != now.widgets.dock {
         crate::tray::refresh(app);
         crate::desk::sync(app);
     }

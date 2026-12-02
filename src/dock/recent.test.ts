@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { markOpened, recentApps, withPin } from "./Dock";
+import { backgroundApps, fitSize, markOpened, recentApps, withPin } from "./Dock";
 import { monthCells } from "../desk/DeskWidget";
 
 const app = (name: string) => ({ key: name.toLowerCase(), name, icon: "" });
@@ -43,5 +43,31 @@ describe("monthCells", () => {
     expect(cells[0]).toBe(0);
     expect(cells[1]).toBe(1);
     expect(cells.filter((d) => d > 0)).toHaveLength(31);
+  });
+});
+
+describe("pins by path", () => {
+  it("tells a dropped program's path from an app name, and names it", async () => {
+    const { isPath, stemOf } = await import("./Dock");
+    expect(isPath(String.raw`C:\Tools\Antigravity.exe`)).toBe(true);
+    expect(isPath("Google Chrome")).toBe(false);
+    expect(stemOf(String.raw`C:\Users\me\Desktop\Spotify.lnk`)).toBe("Spotify");
+  });
+});
+
+describe("fitSize", () => {
+  it("keeps full-size icons while they fit, then shrinks, never below 30", () => {
+    expect(fitSize(10)).toBe(48);
+    expect(fitSize(24)).toBeLessThan(48);
+    expect(fitSize(200)).toBe(30);
+  });
+});
+
+describe("backgroundApps", () => {
+  it("lists apps whose program runs without a window, not system helpers", () => {
+    const list = [app("Slack"), app("Discord"), app("Settings")];
+    const more = [...list, app("Steam"), app("Steam Support Center"), app("System Information")];
+    const out = backgroundApps(more, ["slack", "discord", "svchost", "systemsettings", "steam", "system"], ["discord"]);
+    expect(out.map((a) => a.name)).toEqual(["Slack", "Steam"]);
   });
 });

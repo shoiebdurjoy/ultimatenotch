@@ -16,7 +16,7 @@ pub const LABEL: &str = "dock";
 const WIDTH: f64 = 1200.0;
 const HEIGHT: f64 = 320.0;
 /// Room under the pill, so it floats above the screen's edge.
-const BOTTOM: f64 = 6.0;
+const BOTTOM: f64 = 0.0;
 
 /// Whether Ultimate Notch turned the taskbar's auto-hide on.
 static HID_TASKBAR: AtomicBool = AtomicBool::new(false);
@@ -83,10 +83,64 @@ pub fn dock_start_menu() {
     crate::platform::open_start_menu();
 }
 
-/// Opens Task View: every running window, as the taskbar's button does.
+/// Opens the taskbar's hidden icons: the apps running in the background.
+/// Off the main thread: it waits a moment between two key presses.
 #[tauri::command]
-pub fn dock_task_view() {
-    crate::platform::open_task_view();
+pub async fn dock_tray() {
+    crate::platform::open_tray_overflow();
+}
+
+/// Opens Windows' Quick Settings: Wi-Fi, sound, Bluetooth and the rest.
+#[tauri::command]
+pub fn dock_quick_settings() {
+    crate::platform::open_quick_settings();
+}
+
+/// Turns the Dock on (Windows' taskbar hides) or off (the taskbar is back),
+/// saved, from the tray's menu.
+pub fn toggle(app: &tauri::AppHandle) {
+    let w = crate::settings::get().widgets;
+    let on = !w.dock;
+    if let Err(e) = crate::settings::update(app, |s| s.widgets.dock = on) {
+        log::warn!("could not switch the dock: {e}");
+        return;
+    }
+    if let Err(e) = dock_set(app.clone(), on, w.hide_taskbar) {
+        log::warn!("could not switch the dock: {e}");
+    }
+}
+
+/// The programs running now (file names), to find apps running in the
+/// background with no window: read only when the Dock's ^ list opens.
+#[tauri::command]
+pub async fn dock_processes() -> Vec<String> {
+    crate::platform::process_names()
+}
+
+/// A program or shortcut kept in the Dock by its path (one dropped on it
+/// that the Start menu does not list): only these may be opened by path.
+fn pinnable(path: &str) -> Option<std::path::PathBuf> {
+    let p = std::path::PathBuf::from(path);
+    let ext = p.extension()?.to_string_lossy().to_lowercase();
+    (matches!(ext.as_str(), "exe" | "lnk" | "url" | "appref-ms") && p.is_absolute() && p.is_file()).then_some(p)
+}
+
+/// The icon of a program kept by its path.
+#[tauri::command]
+pub fn dock_path_icon(path: String) -> Result<String, String> {
+    let p = pinnable(&path).ok_or("not a program")?;
+    Ok(crate::controls::app_icon_url(&p, 0).0)
+}
+
+/// Opens a program kept by its path, as a double-click on it would.
+#[tauri::command]
+pub fn dock_open_path(path: String) -> Result<(), String> {
+    // Only a program the Dock keeps: nothing else may be opened by path.
+    if !crate::settings::get().widgets.dock_apps.iter().any(|a| a == &path) {
+        return Err("not in the Dock".into());
+    }
+    let p = pinnable(&path).ok_or("not a program")?;
+    std::process::Command::new("explorer.exe").arg(p).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 fn restore_taskbar() {

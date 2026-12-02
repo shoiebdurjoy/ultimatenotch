@@ -33,8 +33,11 @@ pub fn file_thumbnail(path: &Path, size: u32) -> Option<Vec<u8>> {
         let size = SIZE { cx: side, cy: side };
         // Some file types' preview handlers fail instead of falling back to
         // the icon: ask for the icon alone then.
+        // Small sizes exactly as asked: Windows' own hand-drawn icon for that
+        // size, never a bigger one the web view would have to shrink.
+        let flags = if side >= 128 { SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK } else { SIIGBF_RESIZETOFIT };
         let bitmap = factory
-            .GetImage(size, SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK)
+            .GetImage(size, flags)
             .or_else(|_| factory.GetImage(size, SIIGBF_ICONONLY))
             .ok()?;
         let pixels = read_bitmap(bitmap);

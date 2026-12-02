@@ -1056,3 +1056,44 @@ body {
   background: rgba(255, 69, 58, 0.18);
   color: #ff453a;
 }
+
+/* The Dock's app picker: the apps on this PC, with their icons. */
+.dock-pick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 4px;
+  max-height: 220px;
+  margin-top: 8px;
+  padding: 6px;
+  overflow-y: auto;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.dock-pick-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.dock-pick-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.dock-pick-item img {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.dock-pick-item span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

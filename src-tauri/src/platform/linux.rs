@@ -325,7 +325,11 @@ pub fn taskbar_autohide() -> bool {
 pub fn set_taskbar_autohide(_on: bool) {}
 
 pub fn open_start_menu() {}
-pub fn open_task_view() {}
+pub fn open_tray_overflow() {}
+pub fn open_quick_settings() {}
+pub fn process_names() -> Vec<String> {
+    Vec::new()
+}
 
 pub fn set_island_glass(_window: &tauri::WebviewWindow, _on: bool) {}
 

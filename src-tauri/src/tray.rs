@@ -11,11 +11,13 @@ const QUIT: &str = "quit";
 const SETTINGS: &str = "settings";
 const UPDATE: &str = "update";
 const WIDGETS: &str = "widgets";
+const DOCK: &str = "dock";
 
 /// The menu's items, renamed when the language changes or an update is found.
 struct Items {
     settings: MenuItem<Wry>,
     widgets: MenuItem<Wry>,
+    dock: MenuItem<Wry>,
     update: MenuItem<Wry>,
     quit: MenuItem<Wry>,
 }
@@ -23,12 +25,14 @@ struct Items {
 pub fn create(app: &tauri::App) -> tauri::Result<()> {
     let settings = MenuItem::with_id(app, SETTINGS, "", true, None::<&str>)?;
     let widgets = MenuItem::with_id(app, WIDGETS, "", true, None::<&str>)?;
+    let dock = MenuItem::with_id(app, DOCK, "", true, None::<&str>)?;
     let update = MenuItem::with_id(app, UPDATE, "", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, QUIT, "", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&settings, &widgets, &update, &quit])?;
+    let menu = Menu::with_items(app, &[&settings, &dock, &widgets, &update, &quit])?;
     app.manage(Items {
         settings,
         widgets,
+        dock,
         update,
         quit,
     });
@@ -40,6 +44,8 @@ pub fn create(app: &tauri::App) -> tauri::Result<()> {
         .on_menu_event(|app, event| {
             if event.id() == SETTINGS {
                 crate::settings::open_window(app);
+            } else if event.id() == DOCK {
+                crate::dock::toggle(app);
             } else if event.id() == WIDGETS {
                 crate::desk::toggle(app);
             } else if event.id() == UPDATE {
@@ -69,6 +75,11 @@ pub fn refresh(app: &AppHandle) {
         tr("Afficher les widgets du bureau", "Show desktop widgets")
     } else {
         tr("Masquer les widgets du bureau", "Hide desktop widgets")
+    });
+    let _ = items.dock.set_text(if w.dock {
+        tr("Utiliser la barre des tâches de Windows", "Use Windows' taskbar")
+    } else {
+        tr("Utiliser le Dock", "Use the Dock")
     });
     let _ = items.quit.set_text(tr("Quitter Ultimate Notch", "Quit Ultimate Notch"));
     let update = match crate::updates::available() {

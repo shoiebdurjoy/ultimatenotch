@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { getLauncherApps, type LauncherApp } from "../ipc/launcher";
 import { AnimatePresence, motion, Reorder } from "motion/react";
 import { findPlaces, setDock, setWallpaper, startDeck, stopDeck, type Place } from "../ipc/widgets";
 import { listen } from "@tauri-apps/api/event";
@@ -1120,12 +1121,20 @@ function DockSettings({ settings, save }: { settings: Settings; save: ReturnType
   const [name, setName] = useState("");
   // Older saves (a comma-separated field) can hold the same app twice.
   const apps = w.dockApps.filter((a, i, all) => all.findIndex((b) => b.toLowerCase() === a.toLowerCase()) === i);
-  const canAdd = name.trim() !== "" && apps.length < 10 && !apps.some((a) => a.toLowerCase() === name.trim().toLowerCase());
-  const add = () => {
-    if (!canAdd) return;
-    set({ dockApps: [...apps, name.trim()] });
+  const canAdd = name.trim() !== "" && apps.length < 16 && !apps.some((a) => a.toLowerCase() === name.trim().toLowerCase());
+  const add = (picked = name) => {
+    const n = picked.trim();
+    if (!n || apps.length >= 16 || apps.some((a) => a.toLowerCase() === n.toLowerCase())) return;
+    set({ dockApps: [...apps, n] });
     setName("");
   };
+  // The apps installed on this PC, to pick from instead of typing.
+  const [installed, setInstalled] = useState<LauncherApp[]>([]);
+  const [picking, setPicking] = useState(false);
+  const q = name.trim().toLowerCase();
+  const choices = installed
+    .filter((a) => !apps.some((p) => p.toLowerCase() === a.name.toLowerCase()) && (!q || a.name.toLowerCase().includes(q)))
+    .slice(0, 40);
   return (
     <>
       <Group>
@@ -1150,6 +1159,21 @@ function DockSettings({ settings, save }: { settings: Settings; save: ReturnType
             }}
           />
         </Row>
+        <Row title={t.dockAutoHide} description={w.dock ? t.dockAutoHideHint : t.dockOff} disabled={!w.dock}>
+          <Toggle label={t.dockAutoHide} on={w.dockAutoHide} disabled={!w.dock} onChange={(on) => set({ dockAutoHide: on })} />
+        </Row>
+        <Row title={t.dockSize} description={w.dock ? t.dockSizeHint : t.dockOff} disabled={!w.dock}>
+          <Choice
+            value={w.dockSize}
+            disabled={!w.dock}
+            options={[
+              { value: "small", label: t.dockSizes.small },
+              { value: "medium", label: t.dockSizes.medium },
+              { value: "large", label: t.dockSizes.large },
+            ]}
+            onChange={(dockSize) => set({ dockSize })}
+          />
+        </Row>
       </Group>
       <Group>
         <Row title={t.dockApps} description={t.dockAppsHint} stacked>
@@ -1167,11 +1191,38 @@ function DockSettings({ settings, save }: { settings: Settings; save: ReturnType
             ))}
           </Reorder.Group>
           <div className="cal-add">
-            <input className="input" value={name} placeholder={t.dockAppsPlaceholder} spellCheck={false} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-            <button className="button button--main" disabled={!canAdd} onClick={add}>
+            <input
+              className="input"
+              value={name}
+              placeholder={t.dockAppsPlaceholder}
+              spellCheck={false}
+              onFocus={() => {
+                setPicking(true);
+                if (installed.length === 0) getLauncherApps().then(setInstalled).catch(ignore);
+              }}
+              onChange={(e) => {
+                setName(e.target.value);
+                setPicking(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") add(choices[0]?.name ?? name);
+                if (e.key === "Escape") setPicking(false);
+              }}
+            />
+            <button className="button button--main" disabled={!canAdd} onClick={() => add()}>
               {t.dockAppsAdd}
             </button>
           </div>
+          {picking && choices.length > 0 && (
+            <div className="dock-pick" role="listbox" aria-label={t.dockApps}>
+              {choices.map((a) => (
+                <button key={a.key} className="dock-pick-item" role="option" aria-selected={false} onClick={() => add(a.name)} title={a.name}>
+                  <img src={a.icon} alt="" draggable={false} />
+                  <span>{a.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </Row>
       </Group>
     </>

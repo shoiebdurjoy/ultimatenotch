@@ -33,8 +33,7 @@ mod webview;
 
 pub use agent_pipe::{send_agent_message, serve_agent_pipe};
 pub use agent_window::{
-    agent_window, focus_window, process_running, short_path, window_in_front, window_title,
-};
+    agent_window, focus_window, process_running, short_path, window_in_front, window_title, process_names};
 pub use autostart::set_autostart;
 pub use bluetooth::start_bluetooth_watch;
 pub use clipboard::{start_clipboard_watch, write_clipboard};
@@ -44,7 +43,7 @@ pub use controls::{
 };
 pub use crash::install_crash_logger;
 pub use windows_list::{app_windows, focus_or_minimize, window_icon_png};
-pub use display::{deck_type, set_taskbar_visible, open_start_menu, open_task_view, set_taskbar_autohide, taskbar_autohide, attach_to_desktop, desktop_covered, deck_input, round_window, brightness, power_mode, set_brightness, set_power_mode, set_warmth, warmth};
+pub use display::{deck_type, set_taskbar_visible, open_start_menu, open_tray_overflow, open_quick_settings, set_taskbar_autohide, taskbar_autohide, attach_to_desktop, desktop_covered, deck_input, round_window, brightness, power_mode, set_brightness, set_power_mode, set_warmth, warmth};
 pub use file_drop::watch_file_drops;
 pub use island::reassert_topmost as raise_island;
 pub use island::{

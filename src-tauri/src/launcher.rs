@@ -23,8 +23,20 @@ pub const OPEN_EVENT: &str = "launcher://open";
 pub const CLOSE_EVENT: &str = "launcher://close";
 pub const ICON_SCHEME: &str = "quiera-launch";
 const ICON_SIZE: u32 = 32;
+/// `<key>@hd` (256 px) or `<key>@s48` (exactly 48 px): the key and the size.
+/// Windows draws its icons by hand for exact sizes, so asking for the size
+/// shown on screen gives a crisp icon with no resampling.
+pub fn icon_size_suffix(key: &str) -> Option<(&str, u32)> {
+    if let Some(k) = key.strip_suffix("@hd") {
+        return Some((k, HD_ICON_SIZE));
+    }
+    let (k, size) = key.rsplit_once("@s")?;
+    let size: u32 = size.parse().ok()?;
+    Some((k, size.clamp(16, HD_ICON_SIZE)))
+}
+
 /// The Dock's icons: sharp when magnified on a high-DPI screen.
-pub const HD_ICON_SIZE: u32 = 128;
+pub const HD_ICON_SIZE: u32 = 256;
 /// How long Windows gets to hand the island the keyboard.
 const FOCUS_CHECK: Duration = Duration::from_millis(400);
 /// Apps are listed again after this long, to catch new installs.
@@ -293,8 +305,8 @@ pub fn serve_icon(path: &str, responder: tauri::UriSchemeResponder) {
             return;
         }
         // `<key>@hd`: the Dock's sharp, large icon.
-        let (app_key, size) = match key.strip_suffix("@hd") {
-            Some(k) => (k.to_owned(), HD_ICON_SIZE),
+        let (app_key, size) = match icon_size_suffix(&key) {
+            Some((k, size)) => (k.to_owned(), size),
             None => (key.clone(), ICON_SIZE),
         };
         let png = ICONS.get_or_load(&key, || {
@@ -331,6 +343,14 @@ fn png_response(png: Option<Vec<u8>>) -> Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icon_sizes_are_read_from_the_key() {
+        assert_eq!(icon_size_suffix("abc@hd"), Some(("abc", HD_ICON_SIZE)));
+        assert_eq!(icon_size_suffix("abc@s48"), Some(("abc", 48)));
+        assert_eq!(icon_size_suffix("abc@s9999"), Some(("abc", HD_ICON_SIZE)));
+        assert_eq!(icon_size_suffix("abc"), None);
+    }
 
     #[test]
     fn uninstallers_are_left_out() {

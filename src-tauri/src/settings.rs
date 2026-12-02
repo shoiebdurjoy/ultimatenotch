@@ -63,6 +63,10 @@ pub struct Widgets {
     pub dock_apps: Vec<String>,
     /// The Dock's look, apart from the island's.
     pub dock_theme: DockTheme,
+    /// The Dock's icon size.
+    pub dock_size: DockSize,
+    /// The Dock slides away until the pointer touches the screen's bottom edge.
+    pub dock_auto_hide: bool,
     /// Widgets on the desktop, in liquid glass, where they were left.
     pub desk: Vec<DeskWidget>,
     /// The desktop widgets hidden for now (they keep their places).
@@ -92,6 +96,20 @@ pub enum DockTheme {
     Glass,
 }
 
+/// The Dock's apps out of the box: those used every day.
+pub const DOCK_APPS: [&str; 6] = ["File Explorer", "Google Chrome", "Claude", "Antigravity", "Spotify", "Discord"];
+/// What earlier versions put there, replaced once by the list above.
+const OLD_DOCK_APPS: [&str; 6] = ["File Explorer", "Google Chrome", "Microsoft Edge", "Visual Studio Code", "Claude", "Settings"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DockSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
 impl Default for Widgets {
     fn default() -> Self {
         Self {
@@ -104,10 +122,10 @@ impl Default for Widgets {
             wallpaper: String::new(),
             dock: false,
             hide_taskbar: false,
-            dock_apps: ["File Explorer", "Google Chrome", "Microsoft Edge", "Visual Studio Code", "Claude", "Settings"]
-                .map(String::from)
-                .to_vec(),
+            dock_apps: DOCK_APPS.map(String::from).to_vec(),
             dock_theme: DockTheme::Black,
+            dock_size: DockSize::Medium,
+            dock_auto_hide: true,
             desk: Vec::new(),
             desk_hidden: false,
         }
@@ -642,6 +660,10 @@ impl Settings {
         self.companion.distractions.retain(|w| !w.trim().is_empty());
         self.companion.distractions.truncate(30);
         self.companion.pet.name = self.companion.pet.name.chars().take(16).collect();
+        if self.widgets.dock_apps.iter().map(String::as_str).eq(OLD_DOCK_APPS) {
+            self.widgets.dock_apps = DOCK_APPS.map(String::from).to_vec();
+        }
+        self.widgets.dock_apps.truncate(24);
         for high in [
             &mut self.companion.cpu_high,
             &mut self.companion.memory_high,
