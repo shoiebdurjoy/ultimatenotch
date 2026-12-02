@@ -5,6 +5,7 @@
 
 use std::collections::VecDeque;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
@@ -68,6 +69,15 @@ pub fn on_startup() {
     }
 }
 
+/// Set once a real quit starts, so windows closing on the way out are not
+/// taken for a failure.
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
+/// Called when the app is quitting on purpose (the tray, an update…).
+pub fn quitting() {
+    QUITTING.store(true, Ordering::SeqCst);
+}
+
 static BUDGET: std::sync::Mutex<Option<CrashBudget>> = std::sync::Mutex::new(None);
 
 fn allow_recovery() -> bool {
@@ -88,6 +98,24 @@ pub fn watch(handle: &AppHandle) {
         let handle = handle.clone();
         // Leave the WebView2 callback before touching windows.
         tauri::async_runtime::spawn(async move { recover(handle, failure) });
+    });
+}
+
+/// The island window was destroyed (it never closes on purpose): without it
+/// nothing is on screen, so start a fresh Ultimate Notch.
+pub fn island_lost(handle: &AppHandle) {
+    if QUITTING.load(Ordering::SeqCst) {
+        return;
+    }
+    log::error!("the island window was destroyed");
+    let handle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        if allow_recovery() {
+            relaunch(&handle);
+        } else {
+            log::error!("too many failures in a minute; quitting");
+            handle.exit(1);
+        }
     });
 }
 

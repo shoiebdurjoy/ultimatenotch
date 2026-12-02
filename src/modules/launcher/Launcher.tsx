@@ -141,7 +141,7 @@ function Row({ result, selected, copied, agentMissing = false }: { result: Resul
             <GearIcon />
           </span>
           <span className="launch-title">{t.settings}</span>
-          <span className="launch-hint">{selected ? t.open : "Ultimate Notch"}</span>
+          <span className="launch-hint">{selected ? t.open : "Ultimate Notch by Durjoy"}</span>
         </>
       );
     case "reminder":

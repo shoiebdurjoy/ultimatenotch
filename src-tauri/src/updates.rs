@@ -168,6 +168,7 @@ async fn install(app: &AppHandle) -> Result<(), String> {
         return Err(e.to_string());
     }
     // Where the installer does not close the app itself.
+    crate::recovery::quitting();
     app.restart();
 }
 

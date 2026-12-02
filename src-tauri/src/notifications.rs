@@ -230,7 +230,12 @@ pub fn notifications_clear(app: AppHandle) {
 pub fn is_openable(url: &str) -> bool {
     ["https://", "http://", "mailto:"]
         .iter()
-        .any(|scheme| url.len() > scheme.len() && url[..scheme.len()].eq_ignore_ascii_case(scheme))
+        .any(|scheme| {
+            url.len() > scheme.len()
+                && url
+                    .get(..scheme.len())
+                    .is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+        })
 }
 
 /// Opens a link found in a notification, in the default browser.

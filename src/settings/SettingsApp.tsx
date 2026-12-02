@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, Reorder } from "motion/react";
 import { findPlaces, setDock, setWallpaper, startDeck, stopDeck, type Place } from "../ipc/widgets";
 import { listen } from "@tauri-apps/api/event";
@@ -22,21 +22,24 @@ import { DEFAULT_THEME, PET_KINDS, THEMES } from "../modules/companion/pet/rig";
 const ignore = () => {};
 const REPO = "https://github.com/shoiebdurjoy/ultimatenotch";
 
-type Section = "general" | "tabs" | "calendar" | "agents" | "launcher" | "media" | "notifications" | "clipboard" | "companion" | "widgets" | "peeks" | "about";
+type Section = "general" | "tabs" | "calendar" | "agents" | "launcher" | "media" | "notifications" | "clipboard" | "companion" | "widgets" | "dock" | "streaming" | "peeks" | "about";
+type Category = "island" | "features" | "desktop" | "app";
 
-const SECTIONS: { id: Section; icon: ReactNode }[] = [
-  { id: "general", icon: <Icon d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4 12h2m12 0h2M12 4v2m0 12v2M6.3 6.3l1.4 1.4m8.6 8.6 1.4 1.4m0-11.4-1.4 1.4m-8.6 8.6-1.4 1.4" /> },
-  { id: "tabs", icon: <Icon d="M3 9.5h18M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm2.5 2.2h3m2 0h3" /> },
-  { id: "calendar", icon: <Icon d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v12A1.5 1.5 0 0 1 19 20.5H5A1.5 1.5 0 0 1 3.5 19V7A1.5 1.5 0 0 1 5 5.5Zm-1.5 5h17M8 3.5v4m8-4v4" /> },
-  { id: "agents", icon: <Icon d="M12 3c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8Z" /> },
-  { id: "launcher", icon: <Icon d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm5-2 4.5 4.5" /> },
-  { id: "media", icon: <Icon d="M9 18V6l11-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /> },
-  { id: "notifications", icon: <Icon d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15l1.5-2ZM10 20.5a2.2 2.2 0 0 0 4 0" /> },
-  { id: "clipboard", icon: <Icon d="M8.5 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1.5M9 4h6v3H9V4Z" /> },
-  { id: "companion", icon: <Icon d="M12 20a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm-2.5-7.5h.01m5 0h.01M9.5 16c1.4 1 3.6 1 5 0" /> },
-  { id: "widgets", icon: <Icon d="M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6zM13.5 13.5h6v6h-6z" /> },
-  { id: "peeks", icon: <Icon d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Zm9 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" /> },
-  { id: "about", icon: <Icon d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-5v-5m0-3h.01" /> },
+const SECTIONS: { id: Section; icon: ReactNode; category: Category; color: string }[] = [
+  { id: "general", icon: <Icon d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4 12h2m12 0h2M12 4v2m0 12v2M6.3 6.3l1.4 1.4m8.6 8.6 1.4 1.4m0-11.4-1.4 1.4m-8.6 8.6-1.4 1.4" />, category: "island", color: "#8e8e93" },
+  { id: "tabs", icon: <Icon d="M3 9.5h18M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm2.5 2.2h3m2 0h3" />, category: "island", color: "#0a84ff" },
+  { id: "calendar", icon: <Icon d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v12A1.5 1.5 0 0 1 19 20.5H5A1.5 1.5 0 0 1 3.5 19V7A1.5 1.5 0 0 1 5 5.5Zm-1.5 5h17M8 3.5v4m8-4v4" />, category: "features", color: "#ff6b3d" },
+  { id: "agents", icon: <Icon d="M12 3c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8Z" />, category: "features", color: "#bf5af2" },
+  { id: "launcher", icon: <Icon d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm5-2 4.5 4.5" />, category: "features", color: "#3a9bd9" },
+  { id: "media", icon: <Icon d="M9 18V6l11-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />, category: "features", color: "#ff375f" },
+  { id: "notifications", icon: <Icon d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15l1.5-2ZM10 20.5a2.2 2.2 0 0 0 4 0" />, category: "features", color: "#ff453a" },
+  { id: "clipboard", icon: <Icon d="M8.5 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1.5M9 4h6v3H9V4Z" />, category: "features", color: "#ff9f0a" },
+  { id: "companion", icon: <Icon d="M12 20a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm-2.5-7.5h.01m5 0h.01M9.5 16c1.4 1 3.6 1 5 0" />, category: "features", color: "#30b158" },
+  { id: "widgets", icon: <Icon d="M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6zM13.5 13.5h6v6h-6z" />, category: "desktop", color: "#32ade6" },
+  { id: "dock", icon: <Icon d="M3.5 17.5h17M6 14h3v3.5H6zM10.5 14h3v3.5h-3zM15 14h3v3.5h-3z" />, category: "desktop", color: "#0a84ff" },
+  { id: "streaming", icon: <Icon d="M4 7.5h11a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 15 16.5H4A1.5 1.5 0 0 1 2.5 15V9A1.5 1.5 0 0 1 4 7.5Zm12.5 3 5-3v9l-5-3" />, category: "desktop", color: "#ff2d55" },
+  { id: "peeks", icon: <Icon d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Zm9 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" />, category: "island", color: "#5e5ce6" },
+  { id: "about", icon: <Icon d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-5v-5m0-3h.01" />, category: "app", color: "#7136ff" },
 ];
 
 function Icon({ d }: { d: string }) {
@@ -45,6 +48,15 @@ function Icon({ d }: { d: string }) {
       <path d={d} />
     </svg>
   );
+}
+
+/** The search typed in the sidebar, lower-cased; "" shows everything. */
+const SearchContext = createContext("");
+
+function textOf(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join(" ");
+  return "";
 }
 
 /** One setting: its name, what it does, and its control. */
@@ -62,6 +74,8 @@ function Row({
   /** The control goes under the text (wide controls). */
   stacked?: boolean;
 }) {
+  const query = useContext(SearchContext);
+  if (query && !`${title} ${textOf(description)}`.toLowerCase().includes(query)) return null;
   return (
     <div className={`row ${disabled ? "row--off" : ""} ${stacked ? "row--stacked" : ""}`}>
       <div className="row-text">
@@ -325,7 +339,11 @@ function Grip() {
 }
 
 /** The island's tabs: dragged into order, each shown or hidden. Home stays first. */
-function Tabs({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
+function TabsPage({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
+  return <TabsInner settings={settings} save={save} />;
+}
+
+function TabsInner({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
   const messages = useT();
   const t = messages.settings.tabs;
   const saved = settings.tabs.order.join();
@@ -955,7 +973,7 @@ function WallpaperPicker({ current, onSet }: { current: string; onSet: (path: st
   );
 }
 
-function WidgetsSettings({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
+function WidgetsSettings({ settings, save, part }: { settings: Settings; save: ReturnType<typeof useSave>["save"]; part: "desktop" | "dock" | "streaming" }) {
   const t = useT().settings.widgets;
   const w = settings.widgets;
   const set = (patch: Partial<Settings["widgets"]>) => save((s) => ({ ...s, widgets: { ...s.widgets, ...patch } }));
@@ -968,8 +986,34 @@ function WidgetsSettings({ settings, save }: { settings: Settings; save: ReturnT
   const search = () => {
     if (query.trim()) findPlaces(query.trim()).then(setPlaces).catch(() => setPlaces([]));
   };
+  if (part === "dock") return <DockSettings settings={settings} save={save} />;
+  if (part === "streaming")
+    return (
+      <Group>
+        <Row title={t.deck} description={t.deckHint} stacked>
+          <PhonePairing disabled={false} start={startDeck} end={stopDeck} labels={{ phoneShow: t.deckShow, phoneOpen: t.deckOpen, phoneStop: t.deckStop }} />
+        </Row>
+        <Row title={t.twitch} description={t.twitchHint}>
+          <input className="input" value={w.twitch} placeholder="channel" spellCheck={false} onChange={(e) => set({ twitch: e.target.value.slice(0, 120) })} />
+        </Row>
+        <Row title={t.youtube} description={t.youtubeHint}>
+          <input className="input" value={w.youtube} placeholder="https://youtube.com/live/…" spellCheck={false} onChange={(e) => set({ youtube: e.target.value.slice(0, 200) })} />
+        </Row>
+        <Row title={t.obs} description={t.obsHint}>
+          <Toggle label={t.obs} on={w.obs.enabled} onChange={(on) => set({ obs: { ...w.obs, enabled: on } })} />
+        </Row>
+        {w.obs.enabled && (
+          <Row title={t.obsPassword} description={t.obsPasswordHint}>
+            <input className="input" type="password" value={w.obs.password} autoComplete="off" onChange={(e) => set({ obs: { ...w.obs, password: e.target.value } })} />
+          </Row>
+        )}
+      </Group>
+    );
   return (
     <Group>
+      <Row title={t.wallpaper} description={t.wallpaperHint} stacked>
+        <WallpaperPicker current={w.wallpaper} onSet={(wallpaper) => set({ wallpaper })} />
+      </Row>
       <Row title={t.clocks} description={t.clocksHint} stacked>
         <div className="cal-add">
           <select className="input" value={zone} onChange={(e) => setZone(e.target.value)}>
@@ -1064,54 +1108,73 @@ function WidgetsSettings({ settings, save }: { settings: Settings; save: ReturnT
           </div>
         )}
       </Row>
-      <Row title={t.dock} description={t.dockHint}>
-        <Toggle
-          label={t.dock}
-          on={w.dock}
-          onChange={(on) => {
-            set({ dock: on });
-            setDock(on, w.hideTaskbar).catch(ignore);
-          }}
-        />
-      </Row>
-      {w.dock && (
-        <>
-          <Row title={t.hideTaskbar} description={t.hideTaskbarHint}>
-            <Toggle
-              label={t.hideTaskbar}
-              on={w.hideTaskbar}
-              onChange={(on) => {
-                set({ hideTaskbar: on });
-                setDock(true, on).catch(ignore);
-              }}
-            />
-          </Row>
-          <Row title={t.dockApps} description={t.dockAppsHint} stacked>
-            <input className="input" defaultValue={w.dockApps.join(", ")} spellCheck={false} onBlur={(e) => set({ dockApps: e.target.value.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 10) })} />
-          </Row>
-        </>
-      )}
-      <Row title={t.wallpaper} description={t.wallpaperHint} stacked>
-        <WallpaperPicker current={w.wallpaper} onSet={(wallpaper) => set({ wallpaper })} />
-      </Row>
-      <Row title={t.deck} description={t.deckHint} stacked>
-        <PhonePairing disabled={false} start={startDeck} end={stopDeck} labels={{ phoneShow: t.deckShow, phoneOpen: t.deckOpen, phoneStop: t.deckStop }} />
-      </Row>
-      <Row title={t.twitch} description={t.twitchHint}>
-        <input className="input" value={w.twitch} placeholder="channel" spellCheck={false} onChange={(e) => set({ twitch: e.target.value.slice(0, 120) })} />
-      </Row>
-      <Row title={t.youtube} description={t.youtubeHint}>
-        <input className="input" value={w.youtube} placeholder="https://youtube.com/live/…" spellCheck={false} onChange={(e) => set({ youtube: e.target.value.slice(0, 200) })} />
-      </Row>
-      <Row title={t.obs} description={t.obsHint}>
-        <Toggle label={t.obs} on={w.obs.enabled} onChange={(on) => set({ obs: { ...w.obs, enabled: on } })} />
-      </Row>
-      {w.obs.enabled && (
-        <Row title={t.obsPassword} description={t.obsPasswordHint}>
-          <input className="input" type="password" value={w.obs.password} autoComplete="off" onChange={(e) => set({ obs: { ...w.obs, password: e.target.value } })} />
-        </Row>
-      )}
     </Group>
+  );
+}
+
+/** The Dock: on/off, the taskbar, and its apps as an ordered list. */
+function DockSettings({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
+  const t = useT().settings.widgets;
+  const w = settings.widgets;
+  const set = (patch: Partial<Settings["widgets"]>) => save((s) => ({ ...s, widgets: { ...s.widgets, ...patch } }));
+  const [name, setName] = useState("");
+  // Older saves (a comma-separated field) can hold the same app twice.
+  const apps = w.dockApps.filter((a, i, all) => all.findIndex((b) => b.toLowerCase() === a.toLowerCase()) === i);
+  const canAdd = name.trim() !== "" && apps.length < 10 && !apps.some((a) => a.toLowerCase() === name.trim().toLowerCase());
+  const add = () => {
+    if (!canAdd) return;
+    set({ dockApps: [...apps, name.trim()] });
+    setName("");
+  };
+  return (
+    <>
+      <Group>
+        <Row title={t.dock} description={t.dockHint}>
+          <Toggle
+            label={t.dock}
+            on={w.dock}
+            onChange={(on) => {
+              set({ dock: on });
+              setDock(on, w.hideTaskbar).catch(ignore);
+            }}
+          />
+        </Row>
+        <Row title={t.hideTaskbar} description={w.dock ? t.hideTaskbarHint : t.dockOff} disabled={!w.dock}>
+          <Toggle
+            label={t.hideTaskbar}
+            on={w.hideTaskbar}
+            disabled={!w.dock}
+            onChange={(on) => {
+              set({ hideTaskbar: on });
+              setDock(true, on).catch(ignore);
+            }}
+          />
+        </Row>
+      </Group>
+      <Group>
+        <Row title={t.dockApps} description={t.dockAppsHint} stacked>
+          <Reorder.Group axis="y" values={apps} onReorder={(dockApps: string[]) => set({ dockApps })} className="dock-apps">
+            {apps.map((app) => (
+              <Reorder.Item key={app} value={app} className="dock-app">
+                <span className="tab-row-grip" aria-hidden="true">
+                  <Grip />
+                </span>
+                <span className="dock-app-name">{app}</span>
+                <button className="dock-app-remove" aria-label={`${t.remove} ${app}`} title={t.remove} onClick={() => set({ dockApps: apps.filter((x) => x !== app) })}>
+                  ×
+                </button>
+              </Reorder.Item>
+            ))}
+          </Reorder.Group>
+          <div className="cal-add">
+            <input className="input" value={name} placeholder={t.dockAppsPlaceholder} spellCheck={false} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+            <button className="button button--main" disabled={!canAdd} onClick={add}>
+              {t.dockAppsAdd}
+            </button>
+          </div>
+        </Row>
+      </Group>
+    </>
   );
 }
 
@@ -1207,7 +1270,7 @@ function Updates({ settings, save }: { settings: Settings; save: ReturnType<type
 /** Ultimate Notch's icon (`src-tauri/icons/source.svg`): the cloud of quiera.eu. */
 function AppLogo() {
   return (
-    <svg className="about-mark" viewBox="0 0 64 64" role="img" aria-label="Ultimate Notch">
+    <svg className="about-mark" viewBox="0 0 64 64" role="img" aria-label="Ultimate Notch by Durjoy">
       <g fill="#7136ff">
         <circle cx="32.2" cy="26.9" r="16.6" />
         <circle cx="17.7" cy="36.5" r="13.7" />
@@ -1222,13 +1285,17 @@ function AppLogo() {
   );
 }
 
-function About({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
+function AboutPage({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
+  return <AboutInner settings={settings} save={save} />;
+}
+
+function AboutInner({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
   const t = useT().settings.about;
   const status = useUpdateStatus();
   return (
     <div className="about">
       <AppLogo />
-      <div className="about-name">Ultimate Notch</div>
+      <div className="about-name">Ultimate Notch by Durjoy</div>
       <div className="about-version">{t.version(status?.current ?? "")}</div>
       <p className="about-text">{t.text}</p>
       <div className="about-links">
@@ -1284,6 +1351,47 @@ function TitleBar({ title }: { title: string }) {
   );
 }
 
+/** Pages without searchable rows are left out of search results. */
+function SearchHidden({ children }: { children: ReactNode }) {
+  return useContext(SearchContext) ? null : <>{children}</>;
+}
+
+const CATEGORIES: Category[] = ["island", "features", "desktop", "app"];
+
+/** One section's settings. */
+function SectionBody({ id, settings, save }: { id: Section; settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
+  switch (id) {
+    case "general":
+      return <General settings={settings} save={save} />;
+    case "tabs":
+      return <SearchHidden><TabsPage settings={settings} save={save} /></SearchHidden>;
+    case "calendar":
+      return <Calendar settings={settings} save={save} />;
+    case "agents":
+      return <Agents settings={settings} save={save} />;
+    case "launcher":
+      return <Launcher settings={settings} save={save} />;
+    case "media":
+      return <Media settings={settings} save={save} />;
+    case "notifications":
+      return <Notifications settings={settings} save={save} />;
+    case "clipboard":
+      return <Clipboard settings={settings} save={save} />;
+    case "companion":
+      return <Companion settings={settings} save={save} />;
+    case "widgets":
+      return <WidgetsSettings settings={settings} save={save} part="desktop" />;
+    case "dock":
+      return <WidgetsSettings settings={settings} save={save} part="dock" />;
+    case "streaming":
+      return <WidgetsSettings settings={settings} save={save} part="streaming" />;
+    case "peeks":
+      return <Peeks settings={settings} save={save} />;
+    case "about":
+      return <SearchHidden><AboutPage settings={settings} save={save} /></SearchHidden>;
+  }
+}
+
 export function SettingsApp() {
   const settings = useSettings();
   const { save, error } = useSave();
@@ -1299,43 +1407,86 @@ export function SettingsApp() {
     };
   }, []);
   const t = useT().settings;
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const current = useMemo(() => SECTIONS.find((s) => s.id === section) ?? SECTIONS[0], [section]);
   // The window's title follows the language.
   useEffect(() => {
-    document.title = t.windowTitle;
-  }, [t.windowTitle]);
+    document.title = `${t.windowTitle} · ${t.brand}`;
+  }, [t.windowTitle, t.brand]);
 
   return (
     <div className="window">
-      <TitleBar title="Ultimate Notch" />
+      <TitleBar title={t.brand} />
       <div className="app">
       <nav className="nav">
-        <div className="nav-title">{t.windowTitle}</div>
-        {SECTIONS.map((s) => (
-          <button key={s.id} className={`nav-item ${s.id === section ? "nav-item--on" : ""}`} onClick={() => setSection(s.id)}>
-            {s.id === section && <motion.span layoutId="nav-pill" className="nav-pill" transition={{ type: "spring", stiffness: 550, damping: 42 }} />}
-            <span className="nav-icon">{s.icon}</span>
-            <span className="nav-label">{t.sections[s.id]}</span>
-          </button>
-        ))}
+        <label className="nav-search">
+          <Icon d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm5-2 4.5 4.5" />
+          <input type="search" value={query} placeholder={t.search} aria-label={t.search} spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQuery("")} />
+        </label>
+        <div className="nav-scroll">
+          {CATEGORIES.map((c) => (
+            <div key={c} className="nav-group">
+              <div className="nav-heading">{t.categories[c]}</div>
+              {SECTIONS.filter((s) => s.category === c).map((s) => (
+                <button
+                  key={s.id}
+                  className={`nav-item ${s.id === section && !q ? "nav-item--on" : ""}`}
+                  onClick={() => {
+                    setQuery("");
+                    setSection(s.id);
+                  }}
+                >
+                  {s.id === section && !q && <motion.span layoutId="nav-pill" className="nav-pill" transition={{ type: "spring", stiffness: 550, damping: 42 }} />}
+                  <span className="nav-icon" style={{ background: s.color }}>
+                    {s.icon}
+                  </span>
+                  <span className="nav-label">{t.sections[s.id]}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
       </nav>
       <main className="main">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div key={section} className="page" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.16 }}>
-            {section !== "about" && <h1 className="page-title">{t.sections[section]}</h1>}
-            {section === "general" && <General settings={settings} save={save} />}
-            {section === "tabs" && <Tabs settings={settings} save={save} />}
-            {section === "calendar" && <Calendar settings={settings} save={save} />}
-            {section === "agents" && <Agents settings={settings} save={save} />}
-            {section === "launcher" && <Launcher settings={settings} save={save} />}
-            {section === "media" && <Media settings={settings} save={save} />}
-            {section === "notifications" && <Notifications settings={settings} save={save} />}
-            {section === "clipboard" && <Clipboard settings={settings} save={save} />}
-            {section === "companion" && <Companion settings={settings} save={save} />}
-            {section === "widgets" && <WidgetsSettings settings={settings} save={save} />}
-            {section === "peeks" && <Peeks settings={settings} save={save} />}
-            {section === "about" && <About settings={settings} save={save} />}
-          </motion.div>
-        </AnimatePresence>
+        {q ? (
+          <div className="page page--search">
+            {SECTIONS.map((s) => (
+              <SearchContext.Provider key={s.id} value={t.sections[s.id].toLowerCase().includes(q) ? "" : q}>
+                <section className="search-section">
+                  <button
+                    className="search-heading"
+                    onClick={() => {
+                      setQuery("");
+                      setSection(s.id);
+                    }}
+                  >
+                    <span className="nav-icon" style={{ background: s.color }}>
+                      {s.icon}
+                    </span>
+                    {t.sections[s.id]}
+                  </button>
+                  <SectionBody id={s.id} settings={settings} save={save} />
+                </section>
+              </SearchContext.Provider>
+            ))}
+            <p className="search-empty">{t.noResults(query.trim())}</p>
+          </div>
+        ) : (
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div key={section} className="page" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.16 }}>
+              {section !== "about" && (
+                <header className="page-head">
+                  <span className="page-icon" style={{ background: current.color }}>
+                    {current.icon}
+                  </span>
+                  <h1 className="page-title">{t.sections[section]}</h1>
+                </header>
+              )}
+              <SectionBody id={section} settings={settings} save={save} />
+            </motion.div>
+          </AnimatePresence>
+        )}
         {error && <div className="error">{t.saveError(error)}</div>}
       </main>
       </div>
