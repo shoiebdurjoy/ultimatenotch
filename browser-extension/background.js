@@ -49,6 +49,9 @@ async function send(url, referrer, filename) {
 // The page itself: Ultimate Notch fetches its video or audio with yt-dlp,
 // joined with its sound, from almost any site.
 async function sendPage(url) {
+  // An older Ultimate Notch would save the web page itself: it must say it can do this.
+  const ping = await fetch(`${APP}/ping`, { headers: HEADERS, signal: AbortSignal.timeout(1500) }).then((p) => p.json()).catch(() => null);
+  if (!ping?.page) return "update";
   const r = await fetch(`${APP}/add`, { method: "POST", headers: HEADERS, body: JSON.stringify({ url, page: true }) });
   return r.ok;
 }
@@ -123,7 +126,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return false;
     }
     sendPage(url)
-      .then((ok) => reply({ ok }))
+      .then((ok) => reply(ok === "update" ? { ok: false, update: true } : { ok }))
       .catch(() => reply({ ok: false }));
     return true;
   }

@@ -122,7 +122,7 @@ fn handle(mut stream: TcpStream) -> std::io::Result<()> {
         return Ok(());
     }
     match (method.as_str(), target.as_str()) {
-        ("GET", "/ping") => reply(&mut stream, "200 OK", &format!("{{\"ok\":true,\"version\":\"{}\"}}", env!("CARGO_PKG_VERSION"))),
+        ("GET", "/ping") => reply(&mut stream, "200 OK", &format!("{{\"ok\":true,\"page\":true,\"version\":\"{}\"}}", env!("CARGO_PKG_VERSION"))),
         ("POST", "/add") if length <= MAX_BODY => {
             let mut body = vec![0u8; length];
             reader.read_exact(&mut body)?;

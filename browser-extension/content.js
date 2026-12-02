@@ -70,7 +70,7 @@
       if (!e.isTrusted) return;
       best.querySelector(".size").textContent = "…";
       chrome.runtime.sendMessage({ page: location.href }, (r) => {
-        best.querySelector(".size").textContent = r?.ok ? "✓ sent" : "app closed";
+        best.querySelector(".size").textContent = r?.update ? "update Ultimate Notch" : r?.ok ? "✓ sent" : "app closed";
       });
     });
     menu.appendChild(best);
