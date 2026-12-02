@@ -66,8 +66,8 @@ describe("fitSize", () => {
 describe("backgroundApps", () => {
   it("lists apps whose program runs without a window, not system helpers", () => {
     const list = [app("Slack"), app("Discord"), app("Settings")];
-    const more = [...list, app("Steam"), app("Steam Support Center"), app("System Information")];
-    const out = backgroundApps(more, ["slack", "discord", "svchost", "systemsettings", "steam", "system"], ["discord"]);
+    const more = [...list, app("Steam"), app("Steam Support Center"), app("System Information"), app("Services")];
+    const out = backgroundApps(more, ["slack", "discord", "svchost", "systemsettings", "steam", "system", "services"], ["discord"]);
     expect(out.map((a) => a.name)).toEqual(["Slack", "Steam"]);
   });
 });

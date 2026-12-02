@@ -522,3 +522,13 @@ body,
   gap: 4px;
   align-items: center;
 }
+
+/* A long list scrolls inside its card: it never grows past the Dock's
+   window, where it would be cut. */
+.dock-pop {
+  max-height: 200px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}

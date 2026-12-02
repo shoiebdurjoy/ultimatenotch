@@ -151,7 +151,14 @@ export function recentApps(apps: LauncherApp[], launched: LauncherApp[], seen: S
  * shows (Slack, Discord or Steam in the tray). Matched on the whole name,
  * so system helpers do not show up.
  */
-const SHELL = new Set(["explorer", "shellexperiencehost", "startmenuexperiencehost", "searchhost"]);
+// Windows' own shell and system processes: never "in the background",
+// even when an app shares their name (services.exe is not Services).
+const SHELL = new Set([
+  "explorer", "shellexperiencehost", "startmenuexperiencehost", "searchhost", "services", "system", "svchost", "csrss",
+  "lsass", "winlogon", "wininit", "smss", "dwm", "fontdrvhost", "conhost", "taskmgr", "taskhostw", "sihost", "ctfmon",
+  "runtimebroker", "dllhost", "spoolsv", "registry", "securityhealthsystray", "searchindexer", "audiodg", "systemsettings",
+  "applicationframehost", "textinputhost", "lockapp", "widgets", "phoneexperiencehost",
+]);
 
 export function backgroundApps(apps: LauncherApp[], processes: string[], windowExes: string[]): LauncherApp[] {
   // Windows' own shell always runs: never "in the background".
