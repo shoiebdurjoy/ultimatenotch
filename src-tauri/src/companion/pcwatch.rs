@@ -104,10 +104,16 @@ pub struct SlowConnection {
 
 // ---------- downloads ----------
 
+/// How long a partial file may sit unchanged before it is treated as paused or
+/// abandoned rather than an active download.
+const DOWNLOAD_IDLE_MS: u64 = 10_000;
+
 struct Partial {
     bytes: u64,
     at: u64,
     bps: u64,
+    /// When the file last grew (`None` if it has never grown since first seen).
+    last_grew: Option<u64>,
 }
 
 #[derive(Default)]
@@ -138,30 +144,36 @@ impl Downloads {
         let mut next = HashMap::new();
         let mut live = Vec::new();
         for (path, bytes) in found {
-            let bps = match self.seen.remove(&path) {
+            let (bps, last_grew) = match self.seen.remove(&path) {
                 Some(p) if now > p.at => {
+                    let grew = bytes > p.bytes;
                     let fresh = bytes.saturating_sub(p.bytes) * 1000 / (now - p.at);
                     // Smoothed, so the number does not jump about.
-                    if p.bps == 0 {
+                    let bps = if p.bps == 0 {
                         fresh
                     } else {
                         (p.bps + fresh) / 2
-                    }
+                    };
+                    (bps, if grew { Some(now) } else { p.last_grew })
                 }
-                Some(p) => p.bps,
-                None => 0,
+                Some(p) => (p.bps, p.last_grew),
+                None => (0, None),
             };
-            live.push(Download {
-                name: display_name(&path),
-                bytes,
-                bps,
-            });
+            // Only report files that are actually growing (not paused/leftover `.part` files).
+            if last_grew.is_some_and(|grew| now.saturating_sub(grew) < DOWNLOAD_IDLE_MS) {
+                live.push(Download {
+                    name: display_name(&path),
+                    bytes,
+                    bps,
+                });
+            }
             next.insert(
                 path,
                 Partial {
                     bytes,
                     at: now,
                     bps,
+                    last_grew,
                 },
             );
         }
@@ -361,12 +373,24 @@ pub fn start(app: &AppHandle) {
                 }
 
                 let found = dir.as_deref().map(os::partials).unwrap_or_default();
-                let (live, done) = downloads.update(now, found, |p| {
+                let (mut live, done) = downloads.update(now, found, |p| {
                     std::fs::metadata(p)
                         .ok()
                         .filter(|m| m.is_file())
                         .map(|m| m.len())
                 });
+                // Include Ultimate Notch's own actively running downloads (never pending/paused).
+                for item in crate::downloads::downloads_list() {
+                    if item.state == crate::downloads::State::Running
+                        && !live.iter().any(|d| d.name == item.name)
+                    {
+                        live.push(Download {
+                            name: item.name,
+                            bytes: item.done,
+                            bps: item.speed,
+                        });
+                    }
+                }
                 look.downloads = live;
                 for d in done {
                     let _ = app.emit(DOWNLOAD_EVENT, d);
@@ -736,15 +760,34 @@ mod tests {
         let mut d = Downloads::default();
         let p = PathBuf::from("C:/dl/movie.mp4.crdownload");
         let (live, _) = d.update(0, vec![(p.clone(), 1_000_000)], |_| None);
-        assert_eq!(live[0].name, "movie.mp4");
-        assert_eq!(live[0].bps, 0);
+        assert!(live.is_empty(), "not shown until bytes actually grow");
         let (live, _) = d.update(S, vec![(p.clone(), 3_000_000)], |_| None);
+        assert_eq!(live[0].name, "movie.mp4");
         assert_eq!(live[0].bps, 2_000_000);
         let (live, done) = d.update(2 * S, vec![], |_| Some(5_000_000));
         assert!(live.is_empty());
         assert_eq!(done.len(), 1);
         assert_eq!(done[0].name, "movie.mp4");
         assert_eq!(done[0].bytes, 5_000_000);
+    }
+
+    #[test]
+    fn stale_or_paused_partial_files_are_not_shown_as_live() {
+        let mut d = Downloads::default();
+        let stale = PathBuf::from("C:/dl/leftover.mxf.part");
+        // Never grows: never appears in `live`.
+        for t in [0, 2 * S, 10 * S, 60 * S] {
+            let (live, _) = d.update(t, vec![(stale.clone(), 3_000_000_000)], |_| None);
+            assert!(live.is_empty());
+        }
+        // Grows, then pauses: drops out once idle for DOWNLOAD_IDLE_MS.
+        let paused = PathBuf::from("C:/dl/paused.zip.part");
+        let (live, _) = d.update(62 * S, vec![(paused.clone(), 1_000)], |_| None);
+        assert!(live.is_empty());
+        let (live, _) = d.update(64 * S, vec![(paused.clone(), 500_000)], |_| None);
+        assert_eq!(live.len(), 1);
+        let (live, _) = d.update(64 * S + DOWNLOAD_IDLE_MS, vec![(paused, 500_000)], |_| None);
+        assert!(live.is_empty());
     }
 
     #[test]
