@@ -308,20 +308,57 @@ fn handle(stream: TcpStream) -> io::Result<()> {
     }
     // Of the headers, only the phone's language: its page is written in it.
     let mut french = false;
-    loop {
+    let mut length: u64 = 0;
+    for _ in 0..64 {
         let line = read_line(&mut reader)?;
         if line.trim().is_empty() {
             break;
         }
-        if let Some((name, value)) = line.split_once(':')
-            && name.trim().eq_ignore_ascii_case("accept-language")
-        {
-            french = prefers_french(value);
+        if let Some((name, value)) = line.split_once(':') {
+            let name = name.trim();
+            if name.eq_ignore_ascii_case("accept-language") {
+                french = prefers_french(value);
+            } else if name.eq_ignore_ascii_case("content-length") {
+                length = value.trim().parse().unwrap_or(0);
+            }
         }
     }
     let mut words = request.split_whitespace();
     let (method, target) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
     let mut out = stream;
+    // The phone Deck's shelf: files to and from the phone (see deck).
+    if let Some(rest) = target.strip_prefix("/d/") {
+        let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+        let mut parts = path.split('/');
+        let (token, what, id, view) = (parts.next().unwrap_or(""), parts.next(), parts.next(), parts.next());
+        match (method, what) {
+            ("GET" | "HEAD", Some("shelf")) if crate::deck::authorized(token) => {
+                let file = id.and_then(|i| i.parse().ok()).and_then(crate::shelf::phone_file);
+                return match file {
+                    Some(file) => send_file(&mut out, &file, view == Some("view"), method == "HEAD", french),
+                    None => reply(&mut out, "404 Not Found", "text/plain; charset=utf-8", b"", false),
+                };
+            }
+            ("POST", Some("upload")) if crate::deck::authorized(token) => {
+                let name = query
+                    .split('&')
+                    .filter_map(|kv| kv.split_once('='))
+                    .find(|(k, _)| *k == "name")
+                    .map(|(_, v)| crate::downloads::percent_decode(&v.replace('+', " ")))
+                    .unwrap_or_else(|| "from phone".into());
+                // Big files take a while: a slow phone must not time out mid-way.
+                let _ = out.set_read_timeout(Some(Duration::from_secs(60)));
+                return match crate::deck::receive(&mut reader, length, &name) {
+                    Ok(_) => reply(&mut out, "200 OK", "application/json", b"{\"ok\":true}", false),
+                    Err(e) => {
+                        log::warn!("phone upload: {e}");
+                        reply(&mut out, "400 Bad Request", "text/plain; charset=utf-8", b"", false)
+                    }
+                };
+            }
+            _ => {}
+        }
+    }
     // The phone Deck: a trackpad and remote (see deck).
     if target.starts_with("/d/") {
         return match crate::deck::route(method, target, french) {

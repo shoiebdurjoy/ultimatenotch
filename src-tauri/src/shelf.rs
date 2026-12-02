@@ -242,6 +242,21 @@ pub fn file_paths(ids: &[u32]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The shelf's files (not folders) as the phone lists them.
+pub fn phone_list() -> Vec<serde_json::Value> {
+    shelf()
+        .items()
+        .into_iter()
+        .filter(|i| i.kind != ItemKind::Folder && Path::new(&i.path).is_file())
+        .map(|i| serde_json::json!({ "id": i.id, "name": i.name, "size": i.size, "image": i.kind == ItemKind::Image }))
+        .collect()
+}
+
+/// A shelf file's path, for the phone to download (never a folder).
+pub fn phone_file(id: u32) -> Option<PathBuf> {
+    shelf().get(id).filter(|i| i.kind != ItemKind::Folder).map(|i| PathBuf::from(&i.path))
+}
+
 fn item_path(id: u32) -> Result<PathBuf, String> {
     shelf()
         .get(id)

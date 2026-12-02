@@ -226,7 +226,7 @@ pub fn name_from(url: &str, disposition: Option<&str>) -> String {
 }
 
 /// `name.ext`, or `name (2).ext` when taken.
-fn free_path(dir: &Path, name: &str) -> PathBuf {
+pub fn free_path(dir: &Path, name: &str) -> PathBuf {
     let first = dir.join(name);
     if !first.exists() {
         return first;

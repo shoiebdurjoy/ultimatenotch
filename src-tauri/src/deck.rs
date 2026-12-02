@@ -180,6 +180,45 @@ pub fn deck_start() -> Result<PhoneLink, String> {
     })
 }
 
+/// Whether `token` is the linked phone's.
+pub fn authorized(token: &str) -> bool {
+    link().as_ref().is_some_and(|l| share::same_token(&l.token, token))
+}
+
+/// Largest file a phone may send at once.
+pub const MAX_UPLOAD: u64 = 4 * 1024 * 1024 * 1024;
+
+/// Where files from the phone land: a folder of their own in Downloads.
+pub fn phone_dir() -> std::path::PathBuf {
+    std::env::var_os("USERPROFILE")
+        .map_or_else(std::env::temp_dir, |h| std::path::PathBuf::from(h).join("Downloads"))
+        .join("Ultimate Notch Phone")
+}
+
+/// Saves a file the phone sends (streamed to disk as it arrives, never all
+/// in memory), then puts it on the shelf. A part file until complete.
+pub fn receive(reader: &mut impl std::io::Read, length: u64, name: &str) -> Result<std::path::PathBuf, String> {
+    if length == 0 || length > MAX_UPLOAD {
+        return Err("empty or too large".into());
+    }
+    let dir = phone_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = crate::downloads::free_path(&dir, &crate::downloads::clean_name(name));
+    let part = path.with_extension("part-from-phone");
+    let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+    let copied = std::io::copy(&mut std::io::Read::take(&mut *reader, length), &mut file).map_err(|e| e.to_string())?;
+    drop(file);
+    if copied != length {
+        let _ = std::fs::remove_file(&part);
+        return Err("the phone stopped sending".into());
+    }
+    std::fs::rename(&part, &path).map_err(|e| e.to_string())?;
+    if let Some(app) = APP.get() {
+        crate::shelf::add_paths(app, vec![path.clone()]);
+    }
+    Ok(path)
+}
+
 /// Unlinks every phone: the link stops working; a new code makes a new one.
 #[tauri::command]
 pub fn deck_stop() {
@@ -263,6 +302,7 @@ fn state() -> serde_json::Value {
         "notifications": notifications,
         "downloads": downloads,
         "clips": clips,
+        "shelf": crate::shelf::phone_list(),
     })
 }
 

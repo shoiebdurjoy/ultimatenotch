@@ -61,6 +61,7 @@ footer{text-align:center;color:#ffffff38;font-size:11px}
 <div class="card"><h3>PC</h3><div class="stats"><div><b id="cpu">–</b><span>CPU %</span></div><div><b id="ram">–</b><span>RAM %</span></div><div><b id="gpu">–</b><span>GPU %</span></div></div></div>
 <div class="card"><h3>Notifications</h3><div class="list" id="notifs"></div></div>
 <div class="card"><h3>Downloads</h3><div class="wide" style="margin-bottom:8px"><input id="link" placeholder="Paste a link to download on the PC" inputmode="url" autocomplete="off"><button class="go" id="dl">Get</button></div><div class="list" id="downloads"></div></div>
+<div class="card"><h3>Shelf · phone ⇄ PC</h3><label class="go" style="display:grid;place-items:center;width:100%;height:46px;border-radius:14px;margin-bottom:8px">⬆ Send photos or files to the PC<input type="file" id="up" multiple style="display:none"></label><div class="list" id="shelf"></div></div>
 <div class="card"><h3>Clipboard</h3><div class="wide" style="margin-bottom:8px"><input id="clipin" placeholder="Text to put on the PC's clipboard" autocomplete="off"><button class="go" id="clipsend">Copy</button></div><div class="list" id="clips"></div></div>
 </section>
 
@@ -122,6 +123,14 @@ text.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();sendT
 const field=(id,btn,act,key,msg)=>{const el=document.getElementById(id);const go=()=>{const v=el.value.trim();if(!v)return;send(act,key+"="+encodeURIComponent(v)).then(ok=>{toast(ok?msg:"Not sent");setTimeout(refresh,500)});el.value=""};document.getElementById(btn).addEventListener("click",go);el.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();go()}})};
 field("link","dl","download","u","Downloading on the PC");field("clipin","clipsend","clip","t","On the PC's clipboard");field("url","open","openurl","u","Opened on the PC");
 const size=(n)=>n>1073741824?(n/1073741824).toFixed(1)+" GB":n>1048576?(n/1048576).toFixed(1)+" MB":Math.round((n||0)/1024)+" KB";
+// Copy on the phone: the clipboard API needs HTTPS, so the classic way first.
+function copyHere(t){const a=document.createElement("textarea");a.value=t;a.setAttribute("readonly","");a.style.cssText="position:fixed;opacity:0";document.body.appendChild(a);a.select();a.setSelectionRange(0,t.length);let ok=false;try{ok=document.execCommand("copy")}catch{}a.remove();toast(ok?"Copied on the phone":"Long-press the text to copy")}
+// Files to the PC, one after another, with progress; streamed, never held whole.
+document.getElementById("up").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";
+ for(const [n,f] of files.entries()){await new Promise(res=>{const x=new XMLHttpRequest();x.open("POST",base+"/upload?name="+encodeURIComponent(f.name));
+  x.upload.onprogress=p=>{if(p.lengthComputable)toast(`Sending ${n+1}/${files.length}: ${Math.round(p.loaded/p.total*100)}%`)};
+  x.onload=()=>{toast(x.status===200?"On the PC's Shelf":"Not sent");res()};x.onerror=()=>{toast("Not sent");res()};x.send(f)})}
+ refresh()});
 function render(s){
  document.getElementById("off").style.display="none";
  const m=s.media;document.getElementById("mtitle").textContent=m?m.title||"Playing":"Nothing playing";document.getElementById("martist").textContent=m?(m.artist||""):"";
@@ -141,7 +150,12 @@ function render(s){
   dl.appendChild(d)});
  const cl=document.getElementById("clips");cl.innerHTML=s.clips.length?"":'<div class="empty">Nothing copied on the PC yet</div>';
  s.clips.forEach(x=>{const d=document.createElement("div");d.className="item";d.innerHTML=`<div class="t"><b>${esc(x.preview)}</b></div><button>Copy here</button>`;
-  d.querySelector("button").onclick=()=>{navigator.clipboard?.writeText(x.preview).then(()=>toast("Copied on the phone")).catch(()=>toast("Long-press the text to copy"))};cl.appendChild(d)});
+  d.querySelector("button").onclick=()=>copyHere(x.preview);cl.appendChild(d)});
+ const sh=document.getElementById("shelf");sh.innerHTML=(s.shelf||[]).length?"":'<div class="empty">Drop files on the Shelf in the notch to get them here</div>';
+ (s.shelf||[]).forEach(x=>{const d=document.createElement("div");d.className="item";
+  d.innerHTML=`<div class="t"><b>${esc(x.name)}</b><span>${x.size?size(x.size):""}</span></div>`;
+  if(x.image){const v=document.createElement("a");v.href=base+"/shelf/"+x.id+"/view";v.target="_blank";v.innerHTML='<button>View</button>';d.appendChild(v)}
+  const a=document.createElement("a");a.href=base+"/shelf/"+x.id;a.setAttribute("download",x.name);a.innerHTML='<button>Save</button>';d.appendChild(a);sh.appendChild(d)});
 }
 function refresh(){fetch(base+"/state").then(r=>{if(!r.ok)throw 0;return r.json()}).then(render).catch(()=>{document.getElementById("off").style.display="block"})}
 // News only while this page is open in front, on the Notch panel (battery).

@@ -89,7 +89,9 @@
   border-radius: inherit;
   padding: 1.2px;
   pointer-events: none;
-  background: linear-gradient(170deg, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.12) 35%, rgba(255, 255, 255, 0.05) 65%, rgba(255, 255, 255, 0.35));
+  /* No rim where the notch meets the screen's edge: only a soft catch of
+     light along the lower curve, as on real glass. */
+  background: linear-gradient(to bottom, transparent 0%, transparent 50%, rgba(255, 255, 255, 0.08) 75%, rgba(255, 255, 255, 0.22) 100%);
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,
     linear-gradient(#000 0 0);
