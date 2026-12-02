@@ -7,6 +7,8 @@
   let host = null;
   let shadow = null;
   let media = [];
+  // The page plays a video or audio: offer the whole thing (any site).
+  let playing = false;
 
   const size = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n > 0 ? `${Math.round(n / 1024)} KB` : "");
   const nameOf = (url) => {
@@ -18,7 +20,7 @@
   };
 
   function render() {
-    if (media.length === 0) return;
+    if (media.length === 0 && !playing) return;
     if (!host) {
       host = document.createElement("div");
       host.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:2147483647";
@@ -43,8 +45,19 @@
       .size{flex:none;color:rgba(255,255,255,.55);font-size:11px}
     </style>
     <div class="menu"></div>
-    <button class="btn">⬇ Download${media.length > 1 ? ` (${media.length})` : ""}</button>`;
+    <button class="btn">⬇ Download</button>`;
     const menu = root.querySelector(".menu");
+    const best = document.createElement("button");
+    best.className = "row";
+    best.innerHTML = `<span class="kind">best</span><span class="name">This video, best quality with sound</span><span class="size"></span>`;
+    best.addEventListener("click", (e) => {
+      if (!e.isTrusted) return;
+      best.querySelector(".size").textContent = "…";
+      chrome.runtime.sendMessage({ page: location.href }, (r) => {
+        best.querySelector(".size").textContent = r?.ok ? "✓ sent" : "app closed";
+      });
+    });
+    menu.appendChild(best);
     for (const m of media) {
       const row = document.createElement("button");
       row.className = "row";
@@ -63,15 +76,21 @@
     }
     root.querySelector(".btn").addEventListener("click", (e) => {
       if (!e.isTrusted) return;
-      if (media.length === 1) {
-        chrome.runtime.sendMessage({ download: media[0].url }, (r) => {
-          root.querySelector(".btn").textContent = r?.ok ? "✓ Sent to Ultimate Notch" : "Open Ultimate Notch first";
-        });
-      } else {
-        menu.classList.toggle("on");
-      }
+      menu.classList.toggle("on");
     });
   }
+
+  // play does not bubble: caught on the way down, for every video and audio.
+  const seen = (e) => {
+    const el = e.target;
+    if (!e.isTrusted || playing || !(el instanceof HTMLMediaElement)) return;
+    // Not tiny previews or interface sounds: a real video, or audio longer than 20 s.
+    if (el instanceof HTMLVideoElement ? el.clientWidth < 200 : !(el.duration > 20)) return;
+    playing = true;
+    render();
+  };
+  document.addEventListener("play", seen, true);
+  document.addEventListener("loadedmetadata", seen, true);
 
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg.media) {

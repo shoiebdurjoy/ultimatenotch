@@ -18,6 +18,9 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+
+#[cfg(windows)]
+mod grabber;
 use tauri::{AppHandle, Emitter, Manager};
 
 pub const CHANGED_EVENT: &str = "downloads://changed";
@@ -30,7 +33,7 @@ const MIN_SPLIT: u64 = 512 * 1024;
 /// Downloads running at once; the rest wait in the queue.
 const MAX_ACTIVE: usize = 3;
 const CHUNK: usize = 64 * 1024;
-const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+pub(crate) const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -72,6 +75,9 @@ pub struct Item {
     pub state: State,
     pub error: Option<String>,
     pub hls: bool,
+    /// A page whose video or audio yt-dlp fetches (any site it knows).
+    #[serde(default)]
+    pub page: bool,
     pub added: u64,
     #[serde(default)]
     segments: Vec<Segment>,
@@ -583,8 +589,8 @@ fn schedule() {
         job.stop.store(false, Ordering::Relaxed);
         set_state(&job, State::Running, None);
         std::thread::spawn(move || {
-            let hls = job.item().hls;
-            let result = if hls { run_hls(&job) } else { run_file(&job) };
+            let (hls, page) = { let i = job.item(); (i.hls, i.page) };
+            let result = if page { run_page(&job) } else if hls { run_hls(&job) } else { run_file(&job) };
             let stopped = job.stop.load(Ordering::Relaxed);
             match result {
                 Ok(()) if stopped => {
@@ -702,6 +708,7 @@ pub fn add(url: String, connections: Option<u8>, name: Option<String>, headers: 
         state: State::Queued,
         error: None,
         hls,
+        page: false,
         added: now_ms(),
         segments: Vec::new(),
         headers,
@@ -710,6 +717,50 @@ pub fn add(url: String, connections: Option<u8>, name: Option<String>, headers: 
     schedule();
     save();
     Ok(id)
+}
+
+/// Adds the video or audio on a web page (YouTube, social sites, any
+/// site yt-dlp knows): its name comes once it is known.
+pub fn add_page(url: String) -> Result<u64, String> {
+    let url = url.trim().to_owned();
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("only http(s) links".into());
+    }
+    let host = clean_name(&host_of(&url).unwrap_or_else(|| "page".into()));
+    // A free name, so removing an unfinished one never touches a file of the user's.
+    let path = free_path(&downloads_dir(), &format!("{host} video"));
+    let id = now_ms();
+    let item = Item {
+        id,
+        url,
+        name: format!("Video from {host}"),
+        path: path.to_string_lossy().into_owned(),
+        size: None,
+        done: 0,
+        speed: 0,
+        connections: 1,
+        state: State::Queued,
+        error: None,
+        hls: false,
+        page: true,
+        added: now_ms(),
+        segments: Vec::new(),
+        headers: Vec::new(),
+    };
+    jobs().insert(0, Job::new(item));
+    schedule();
+    save();
+    Ok(id)
+}
+
+#[cfg(windows)]
+fn run_page(job: &Arc<Job>) -> Result<(), String> {
+    grabber::run(job)
+}
+
+#[cfg(not(windows))]
+fn run_page(_job: &Arc<Job>) -> Result<(), String> {
+    Err("page downloads need Windows for now".into())
 }
 
 #[tauri::command]
@@ -875,7 +926,7 @@ mod tests {
         let job = Job::new(Item {
             id: 1, url: url.into(), name: "10Mb.dat".into(), path: path.to_string_lossy().into_owned(),
             size: None, done: 0, speed: 0, connections: 8, state: State::Running, error: None,
-            hls: false, added: 0, segments: Vec::new(), headers: Vec::new(),
+            hls: false, page: false, added: 0, segments: Vec::new(), headers: Vec::new(),
         });
         let t = Instant::now();
         run_file(&job).unwrap();

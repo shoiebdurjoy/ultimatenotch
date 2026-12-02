@@ -46,6 +46,13 @@ async function send(url, referrer, filename) {
   return r.ok;
 }
 
+// The page itself: Ultimate Notch fetches its video or audio with yt-dlp,
+// joined with its sound, from almost any site.
+async function sendPage(url) {
+  const r = await fetch(`${APP}/add`, { method: "POST", headers: HEADERS, body: JSON.stringify({ url, page: true }) });
+  return r.ok;
+}
+
 async function enabled() {
   const { takeOver = true } = await chrome.storage.local.get("takeOver");
   return takeOver;
@@ -108,6 +115,18 @@ chrome.tabs.onRemoved.addListener((tabId) => found.delete(tabId));
 
 // The page's floating button asks for a download, or for what was found.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg.page) {
+    // The tab's own address, not what the page script claims.
+    const url = sender.tab?.url ?? "";
+    if (!/^https?:/i.test(url)) {
+      reply({ ok: false });
+      return false;
+    }
+    sendPage(url)
+      .then((ok) => reply({ ok }))
+      .catch(() => reply({ ok: false }));
+    return true;
+  }
   if (msg.download) {
     send(msg.download, sender.tab?.url ?? "", msg.filename ?? null)
       .then((ok) => reply({ ok }))

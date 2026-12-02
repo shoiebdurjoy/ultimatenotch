@@ -42,6 +42,9 @@ pub struct AddRequest {
     pub cookies: Option<String>,
     #[serde(default)]
     pub user_agent: Option<String>,
+    /// The page itself: its video or audio, by yt-dlp.
+    #[serde(default)]
+    pub page: bool,
 }
 
 /// The headers a download carries, from what the extension sent.
@@ -124,6 +127,12 @@ fn handle(mut stream: TcpStream) -> std::io::Result<()> {
             let mut body = vec![0u8; length];
             reader.read_exact(&mut body)?;
             match serde_json::from_slice::<AddRequest>(&body) {
+                Ok(req) if req.page && (req.url.starts_with("http://") || req.url.starts_with("https://")) => {
+                    match crate::downloads::add_page(req.url) {
+                        Ok(_) => reply(&mut stream, "200 OK", "{\"ok\":true}"),
+                        Err(_) => reply(&mut stream, "400 Bad Request", "{}"),
+                    }
+                }
                 Ok(req) if req.url.starts_with("http://") || req.url.starts_with("https://") => {
                     let headers = headers_of(&req);
                     let (url, name) = (req.url, req.filename);
@@ -213,6 +222,7 @@ mod tests {
             referrer: Some("https://site/page".into()),
             cookies: Some("a=1;\r\nInjected: yes".into()),
             user_agent: None,
+            page: false,
         };
         let h = headers_of(&req);
         assert_eq!(h[0], ("Cookie".into(), "a=1;  Injected: yes".into()));
