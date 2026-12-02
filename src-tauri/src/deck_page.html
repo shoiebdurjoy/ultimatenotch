@@ -135,9 +135,11 @@ function chacha(key,nonce,data){const k=new DataView(key.buffer,key.byteOffset),
 const fromHash=new URLSearchParams(location.hash.slice(1)).get("k");
 const stored=(()=>{try{return localStorage.getItem("un-key")}catch{return null}})();
 let KEYHEX=stored;
-if(fromHash&&/^[0-9a-f]{64}$/.test(fromHash)&&fromHash!==stored&&(!stored||confirm("Pair this phone with this PC? It replaces the previous pairing."))){try{localStorage.setItem("un-key",fromHash)}catch{}KEYHEX=fromHash}
-// The secret leaves the address bar and history once stored.
-if(location.hash)history.replaceState(null,"",location.pathname);
+if(fromHash&&/^[0-9a-f]{64}$/.test(fromHash)&&fromHash!==stored){try{localStorage.setItem("un-key",fromHash)}catch{}KEYHEX=fromHash}
+// The key stays in the # part of the address (never sent anywhere), so
+// "Add to Home Screen" saves a link that works: on iPhone the Home Screen
+// app has its own storage, empty at first, and reads the key from there.
+if(KEYHEX)history.replaceState(null,"",location.pathname+"#k="+KEYHEX);else if(location.hash)history.replaceState(null,"",location.pathname);
 const KEY=KEYHEX?unhex(KEYHEX):null;
 const ENCKEY=KEY?hmac(KEY,enc("ultimate-notch-encrypt")):null;
 function proof(method,target){const t=String(Date.now()),n=hex(crypto.getRandomValues(new Uint8Array(12)));return{t,n,s:hex(hmac(KEY,enc(method+"\n"+target+"\n"+t+"\n"+n)))}}
