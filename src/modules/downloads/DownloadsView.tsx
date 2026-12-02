@@ -2,9 +2,12 @@
  * The Downloads tab: paste a file's link, or a page's to find its video
  * and audio, and it downloads over many connections at once. Each row
  * shows the progress, speed, time left and connections, with pause,
- * resume, open and remove.
+ * resume, open and remove. A new download first shows a confirmation card
+ * (name, size, folder, category: Start / Later / Cancel), like IDM; the gear
+ * sets the download folder and whether files are sorted into category folders.
  */
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { open as pickFolder } from "@tauri-apps/plugin-dialog";
 import { AnimatePresence, motion } from "motion/react";
 import * as dl from "../../ipc/downloads";
 import type { DownloadItem, FoundMedia } from "../../ipc/downloads";
@@ -12,6 +15,8 @@ import { useT } from "../../i18n";
 import "./downloads.css";
 
 const spring = { type: "spring", stiffness: 480, damping: 36 } as const;
+/** Kept free beyond the file, as the app checks (64 MB). */
+const SPACE_MARGIN = 64 * 1024 * 1024;
 const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 const ignore = () => {};
 
@@ -49,6 +54,12 @@ export function looksLikePage(url: string): boolean {
 
 function Row({ item }: { item: DownloadItem }) {
   const t = useT().downloads;
+  const [arm, setArm] = useState(false);
+  useEffect(() => {
+    if (!arm) return;
+    const timer = setTimeout(() => setArm(false), 3000);
+    return () => clearTimeout(timer);
+  }, [arm]);
   const pct = item.size ? Math.min(100, (item.done / item.size) * 100) : item.state === "done" ? 100 : 0;
   const left = item.hls || !item.size ? 0 : item.size - item.done;
   const time = item.state === "running" ? dl.eta(left, item.speed) : null;
@@ -85,8 +96,20 @@ function Row({ item }: { item: DownloadItem }) {
               📂
             </button>
           )}
-          <button className="dl-btn" title={t.remove} onClick={act(() => dl.removeDownload(item.id, false))}>
-            ✕
+          <button
+            className={`dl-btn${arm ? " dl-btn--danger" : ""}`}
+            title={item.state === "done" ? t.remove : t.removeUnfinished}
+            onClick={(e) => {
+              stop(e);
+              // An unfinished download loses what it fetched: a second click confirms.
+              if (item.state !== "done" && !arm) {
+                setArm(true);
+                return;
+              }
+              dl.removeDownload(item.id, false).catch(ignore);
+            }}
+          >
+            {arm ? t.removeSure : "✕"}
           </button>
         </div>
       </div>
@@ -101,6 +124,213 @@ function Row({ item }: { item: DownloadItem }) {
   );
 }
 
+/** The IDM-style confirmation for a download that waits for the user. */
+function ConfirmCard({ item }: { item: DownloadItem }) {
+  const c = useT().downloads.confirm;
+  const [name, setName] = useState(item.name);
+  const [folder, setFolder] = useState(dl.folderOf(item.path));
+  const [folderEdited, setFolderEdited] = useState(false);
+  const [category, setCategory] = useState(item.category || "General");
+  const [free, setFree] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    const timer = setTimeout(() => {
+      dl.freeSpace(folder)
+        .then((n) => live && setFree(n))
+        .catch(() => live && setFree(null));
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [folder]);
+
+  const noRoom = item.size != null && free != null && item.size + SPACE_MARGIN > free;
+  const latestCategory = useRef(category);
+  const changeCategory = (next: string) => {
+    setCategory(next);
+    latestCategory.current = next;
+    if (folderEdited) return;
+    dl.categoryFolder(next)
+      .then((f) => {
+        if (latestCategory.current === next) setFolder(f);
+      })
+      .catch(ignore);
+  };
+  const choose = (e: React.MouseEvent) => {
+    stop(e);
+    pickFolder({ directory: true, defaultPath: folder, title: c.choose })
+      .then((picked) => {
+        if (typeof picked === "string") {
+          setFolder(picked);
+          setFolderEdited(true);
+        }
+      })
+      .catch(ignore);
+  };
+  const decide = (start: boolean) => (e: React.MouseEvent) => {
+    stop(e);
+    setBusy(true);
+    setError(null);
+    dl.confirmDownload(item.id, name.trim() || item.name, folder, category, start)
+      .catch((x) => setError(String(x)))
+      .finally(() => setBusy(false));
+  };
+  const cancel = (e: React.MouseEvent) => {
+    stop(e);
+    dl.removeDownload(item.id, false).catch(ignore);
+  };
+
+  return (
+    <motion.div
+      layout
+      className="dl-confirm"
+      initial={{ opacity: 0, y: -8, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.97 }}
+      transition={spring}
+    >
+      <div className="dl-confirm-head">
+        <span className="dl-confirm-title">{c.title}</span>
+        <span className="dl-confirm-size">
+          {c.size} · {item.size != null ? dl.bytes(item.size) : c.unknownSize}
+        </span>
+      </div>
+      <label className="dl-field">
+        <span>{c.name}</span>
+        <input className="dl-input" value={name} spellCheck={false} onClick={stop} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <div className="dl-field-row">
+        <label className="dl-field dl-field--grow">
+          <span>{c.folder}</span>
+          <div className="dl-folder">
+            <input
+              className="dl-input"
+              value={folder}
+              spellCheck={false}
+              onClick={stop}
+              onChange={(e) => {
+                setFolder(e.target.value);
+                setFolderEdited(true);
+              }}
+            />
+            <button className="dl-btn dl-btn--pick" title={c.choose} onClick={choose}>
+              …
+            </button>
+          </div>
+        </label>
+        <label className="dl-field">
+          <span>{c.category}</span>
+          <select className="dl-conn dl-cat" value={category} onClick={stop} onChange={(e) => changeCategory(e.target.value)}>
+            {dl.CATEGORIES.map((k) => (
+              <option key={k} value={k}>
+                {c.categories[k] ?? k}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className={`dl-confirm-free${noRoom ? " dl-confirm-free--bad" : ""}`}>
+        {noRoom ? c.noRoom : free != null ? c.free(dl.bytes(free)) : " "}
+      </div>
+      {error && <div className="dl-error">{error}</div>}
+      <div className="dl-confirm-actions">
+        <button className="dl-ghost" onClick={cancel}>
+          {c.cancel}
+        </button>
+        <button className="dl-ghost" disabled={busy} onClick={decide(false)}>
+          {c.later}
+        </button>
+        <motion.button className="dl-go" whileTap={{ scale: 0.94 }} disabled={busy || noRoom || !folder.trim()} onClick={decide(true)}>
+          {c.start}
+        </motion.button>
+      </div>
+    </motion.div>
+  );
+}
+
+/** The gear: where downloads go, and whether to ask first. */
+function SettingsPanel({ onClose }: { onClose: () => void }) {
+  const c = useT().downloads.confirm;
+  const [cfg, setCfg] = useState<dl.DownloadsConfig | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    dl.getDownloadsConfig()
+      .then(setCfg)
+      .catch((e) => setError(String(e)));
+  }, []);
+  const save = (next: dl.DownloadsConfig) => {
+    setCfg(next);
+    setError(null);
+    dl.setDownloadsConfig(next).catch((e) => {
+      setError(String(e));
+      dl.getDownloadsConfig().then(setCfg).catch(ignore);
+    });
+  };
+  if (!cfg) return error ? <div className="dl-error">{error}</div> : null;
+  const choose = (e: React.MouseEvent) => {
+    stop(e);
+    pickFolder({ directory: true, defaultPath: cfg.folder, title: c.defaultFolder })
+      .then((picked) => {
+        if (typeof picked === "string") save({ ...cfg, folder: picked });
+      })
+      .catch(ignore);
+  };
+  return (
+    <motion.div
+      className="dl-confirm dl-settings"
+      initial={{ opacity: 0, height: 0 }}
+      animate={{ opacity: 1, height: "auto" }}
+      exit={{ opacity: 0, height: 0 }}
+      transition={spring}
+    >
+      <div className="dl-confirm-head">
+        <span className="dl-confirm-title">{c.settings}</span>
+        <button
+          className="dl-btn"
+          onClick={(e) => {
+            stop(e);
+            onClose();
+          }}
+        >
+          ✕
+        </button>
+      </div>
+      <label className="dl-field">
+        <span>{c.defaultFolder}</span>
+        <div className="dl-folder">
+          <input className="dl-input" value={cfg.folder} readOnly onClick={choose} />
+          <button className="dl-btn dl-btn--pick" title={c.choose} onClick={choose}>
+            …
+          </button>
+        </div>
+      </label>
+      <label className="dl-check" onClick={stop}>
+        <input type="checkbox" checked={cfg.ask} onChange={(e) => save({ ...cfg, ask: e.target.checked })} />
+        {c.ask}
+      </label>
+      <label className="dl-check" onClick={stop}>
+        <input type="checkbox" checked={cfg.categories} onChange={(e) => save({ ...cfg, categories: e.target.checked })} />
+        {c.sort}
+      </label>
+      <label className="dl-check" onClick={stop}>
+        {c.limit}
+        <select className="dl-conn dl-cat" value={cfg.limit} onChange={(e) => save({ ...cfg, limit: Number(e.target.value) })}>
+          {dl.LIMITS.map((n) => (
+            <option key={n} value={n}>
+              {n ? `${dl.bytes(n)}/s` : c.noLimit}
+            </option>
+          ))}
+        </select>
+      </label>
+      {error && <div className="dl-error">{error}</div>}
+    </motion.div>
+  );
+}
+
 export function DownloadsView() {
   const t = useT().downloads;
   const list = useDownloads();
@@ -109,6 +339,9 @@ export function DownloadsView() {
   const [found, setFound] = useState<FoundMedia[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [connections, setConnections] = useState(8);
+  const [settings, setSettings] = useState(false);
+  const pending = list.filter((i) => i.state === "pending");
+  const rows = list.filter((i) => i.state !== "pending");
 
   useEffect(() => setError(null), [url]);
 
@@ -164,7 +397,23 @@ export function DownloadsView() {
         >
           {busy ? "…" : t.go}
         </motion.button>
+        <button
+          className={`dl-btn dl-btn--gear${settings ? " dl-btn--on" : ""}`}
+          title={t.confirm.settings}
+          onClick={(e) => {
+            stop(e);
+            setSettings((v) => !v);
+          }}
+        >
+          ⚙
+        </button>
       </div>
+      <AnimatePresence>{settings && <SettingsPanel onClose={() => setSettings(false)} />}</AnimatePresence>
+      <AnimatePresence initial={false}>
+        {pending.map((item) => (
+          <ConfirmCard key={item.id} item={item} />
+        ))}
+      </AnimatePresence>
       {error && <div className="dl-error">{error}</div>}
 
       <AnimatePresence>
@@ -202,9 +451,9 @@ export function DownloadsView() {
       </AnimatePresence>
 
       <div className="dl-list">
-        {list.length === 0 && !found && <div className="dl-empty">{t.empty}</div>}
+        {list.length === 0 && !found && !settings && <div className="dl-empty">{t.empty}</div>}
         <AnimatePresence initial={false}>
-          {list.map((item) => (
+          {rows.map((item) => (
             <Row key={item.id} item={item} />
           ))}
         </AnimatePresence>

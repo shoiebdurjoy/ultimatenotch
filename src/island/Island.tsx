@@ -14,6 +14,7 @@ import { WIDGETS_SIZE, WidgetsView } from "../modules/widgets/WidgetsView";
 import { WebView, webSize } from "../modules/widgets/WebView";
 import { HUB_SIZE, HubView } from "../modules/hub/HubView";
 import { DOWNLOADS_SIZE, DownloadsView } from "../modules/downloads/DownloadsView";
+import { getDownloads, onConfirm as onDownloadConfirm } from "../ipc/downloads";
 import { useObsConnection } from "../modules/stream/obs";
 import { useGlassShape } from "./glass";
 import { BIRTH, MAX_ISLAND_HEIGHT, targetBox, targetFor, type ShellTarget, type Size } from "./geometry";
@@ -442,6 +443,33 @@ export function Island() {
     setAgentPeek(news.session);
     controller.showPeek(AGENTS_PEEK, news.kind === "done" ? AGENTS_DONE_PEEK_MS : AGENTS_WAITING_PEEK_MS);
   }, [agentSessions, controller]);
+
+  // A new download waits for its confirmation (name, folder, category):
+  // the island opens on the Downloads tab, where its card is.
+  useEffect(() => {
+    let live = true;
+    let unlisten: (() => void) | undefined;
+    const openDownloads = () => {
+      dispatch({ type: "press" });
+      dispatch({ type: "tab.select", tab: "downloads" });
+    };
+    // One left waiting (across a restart) opens it once too.
+    getDownloads()
+      .then((list) => {
+        if (live && list.some((d) => d.state === "pending")) openDownloads();
+      })
+      .catch(() => {});
+    onDownloadConfirm(openDownloads)
+      .then((stop) => {
+        if (live) unlisten = stop;
+        else stop();
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+      unlisten?.();
+    };
+  }, []);
 
   // Development aid: a test opens the island on a tab (see agents.rs, DevOpen).
   useEffect(() => {

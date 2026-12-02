@@ -241,3 +241,145 @@
   font-size: 12px;
   text-align: center;
 }
+
+/* The IDM-style confirmation and the settings panel. */
+.dl-confirm {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.dl-confirm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dl-confirm-title {
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.dl-confirm-size,
+.dl-confirm-free {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dl-confirm-free--bad {
+  color: #ff6961;
+}
+
+.dl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 10.5px;
+}
+
+.dl-field .dl-input {
+  flex: none;
+  height: 28px;
+  min-height: 28px;
+}
+
+.dl-field-row {
+  display: flex;
+  gap: 8px;
+}
+
+.dl-field--grow {
+  flex: 1;
+}
+
+.dl-folder {
+  display: flex;
+  gap: 4px;
+}
+
+.dl-cat {
+  width: 112px;
+  height: 28px;
+}
+
+.dl-btn--pick {
+  width: 30px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.dl-btn--gear {
+  width: 32px;
+  height: 32px;
+  border-radius: 11px;
+  font-size: 14px;
+}
+
+.dl-btn--on {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.dl-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.dl-confirm-actions .dl-go {
+  height: 28px;
+}
+
+.dl-ghost {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dl-ghost:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.dl-ghost:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dl-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.dl-check input {
+  accent-color: #0a84ff;
+}
+
+.dl-btn--danger {
+  width: auto;
+  padding: 0 8px;
+  background: rgba(255, 69, 58, 0.18);
+  color: #ff6961;
+  font-size: 11px;
+}

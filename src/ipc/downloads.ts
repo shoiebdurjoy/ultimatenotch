@@ -12,12 +12,29 @@ export interface DownloadItem {
   /** Bytes a second. */
   speed: number;
   connections: number;
-  state: "queued" | "running" | "paused" | "done" | "failed";
+  /** "pending" waits for the user to confirm name, folder and category. */
+  state: "pending" | "queued" | "running" | "paused" | "done" | "failed";
   error: string | null;
   /** A stream: `done` and `size` count parts, not bytes. */
   hls: boolean;
   added: number;
+  /** "Compressed", "Video", "Music", "Programs", "Documents" or "General". */
+  category: string;
 }
+
+/** Mirrors `Config` in `src-tauri/src/downloads.rs`. */
+export interface DownloadsConfig {
+  folder: string;
+  ask: boolean;
+  categories: boolean;
+  /** Speed limit for all downloads together, bytes a second; 0 is none. */
+  limit: number;
+}
+
+/** Speed limits offered, bytes a second (0: none). */
+export const LIMITS = [0, 1, 2, 5, 10, 25, 50].map((mb) => mb * 1024 * 1024);
+
+export const CATEGORIES = ["General", "Compressed", "Video", "Music", "Programs", "Documents"] as const;
 
 /** Mirrors `FoundMedia` in `src-tauri/src/downloads.rs`. */
 export interface FoundMedia {
@@ -32,7 +49,24 @@ export const pauseDownload = (id: number) => invoke<void>("downloads_pause", { i
 export const resumeDownload = (id: number) => invoke<void>("downloads_resume", { id });
 export const removeDownload = (id: number, del: boolean) => invoke<void>("downloads_remove", { id, delete: del });
 export const revealDownload = (id: number) => invoke<void>("downloads_reveal", { id });
+export const confirmDownload = (id: number, name: string, folder: string, category: string, start: boolean) =>
+  invoke<void>("downloads_confirm", { id, name, folder, category, start });
+export const getDownloadsConfig = () => invoke<DownloadsConfig>("downloads_config");
+export const setDownloadsConfig = (config: DownloadsConfig) => invoke<void>("downloads_set_config", { config });
+export const categoryFolder = (category: string) => invoke<string>("downloads_target", { category });
+export const freeSpace = (folder: string) => invoke<number | null>("downloads_space", { folder });
 export const findMedia = (url: string) => invoke<FoundMedia[]>("downloads_find", { url });
+
+/** A download waits for its confirmation: the island opens on it. */
+export function onConfirm(callback: (id: number) => void): Promise<UnlistenFn> {
+  return listen<number>("downloads://confirm", (e) => callback(e.payload));
+}
+
+/** The folder part of a Windows or POSIX path. */
+export function folderOf(path: string): string {
+  const i = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
+  return i > 0 ? path.slice(0, i) : path;
+}
 
 export function onDownloads(callback: (items: DownloadItem[]) => void): Promise<UnlistenFn> {
   return listen<DownloadItem[]>("downloads://changed", (e) => callback(e.payload));
