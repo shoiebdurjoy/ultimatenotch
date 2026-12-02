@@ -323,6 +323,10 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
         {c.sort}
       </label>
       <label className="dl-check" onClick={stop}>
+        <input type="checkbox" checked={cfg.links} onChange={(e) => save({ ...cfg, links: e.target.checked })} />
+        {c.links}
+      </label>
+      <label className="dl-check" onClick={stop}>
         {c.limit}
         <select className="dl-conn dl-cat" value={cfg.limit} onChange={(e) => save({ ...cfg, limit: Number(e.target.value) })}>
           {dl.LIMITS.map((n) => (

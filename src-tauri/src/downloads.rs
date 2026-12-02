@@ -20,6 +20,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::Read;
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -197,17 +198,200 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-/// Each request gets a time window rather than the whole body: 60 seconds
-/// to read, after which the connection simply asks again from the byte it
-/// reached. A stalled server so costs a minute, never the download.
-fn agent() -> ureq::Agent {
+mod links {
+    use std::io::{self, Read, Write};
+    use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
+    use std::time::Duration;
+
+    use socket2::{Domain, Protocol, SockAddr, Socket, Type};
+    use ureq::unversioned::transport::{
+        Buffers, ConnectionDetails, Connector, Either, LazyBuffers, NextTimeout, Transport,
+    };
+
+    /// A TCP connector that binds each outgoing socket to a specific local IPv4
+    /// address (one adapter, e.g. Ethernet or Wi-Fi), letting one download spread
+    /// its connections across every connected network link.
+    #[derive(Debug)]
+    pub struct Bound(pub Ipv4Addr);
+
+    pub struct BoundTransport {
+        stream: TcpStream,
+        buffers: LazyBuffers,
+        timeout_read: Option<Duration>,
+        timeout_write: Option<Duration>,
+    }
+
+    impl std::fmt::Debug for BoundTransport {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("BoundTransport")
+                .field("local", &self.stream.local_addr().ok())
+                .field("peer", &self.stream.peer_addr().ok())
+                .finish()
+        }
+    }
+
+    impl BoundTransport {
+        fn new(stream: TcpStream, buffers: LazyBuffers) -> Self {
+            Self { stream, buffers, timeout_read: None, timeout_write: None }
+        }
+    }
+
+    fn update_timeout(
+        timeout: NextTimeout,
+        previous: &mut Option<Duration>,
+        stream: &TcpStream,
+        f: impl Fn(&TcpStream, Option<Duration>) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let want = timeout.not_zero().map(|t| *t);
+        if want != *previous {
+            f(stream, want)?;
+            *previous = want;
+        }
+        Ok(())
+    }
+
+    impl Transport for BoundTransport {
+        fn buffers(&mut self) -> &mut dyn Buffers {
+            &mut self.buffers
+        }
+
+        fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
+            let timeout = timeout.for_write();
+            if timeout.after.is_zero() {
+                return Err(ureq::Error::Timeout(timeout.reason));
+            }
+            update_timeout(timeout, &mut self.timeout_write, &self.stream, TcpStream::set_write_timeout)?;
+            let output = &self.buffers.output()[..amount];
+            match self.stream.write_all(output) {
+                Ok(()) => Ok(()),
+                Err(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {
+                    Err(ureq::Error::Timeout(timeout.reason))
+                }
+                Err(e) => Err(e.into()),
+            }
+        }
+
+        fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
+            let timeout = timeout.for_read();
+            if timeout.after.is_zero() {
+                return Err(ureq::Error::Timeout(timeout.reason));
+            }
+            update_timeout(timeout, &mut self.timeout_read, &self.stream, TcpStream::set_read_timeout)?;
+            let input = self.buffers.input_append_buf();
+            let amount = loop {
+                match self.stream.read(input) {
+                    Ok(n) => break n,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {
+                        return Err(ureq::Error::Timeout(timeout.reason));
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            };
+            self.buffers.input_appended(amount);
+            Ok(amount > 0)
+        }
+
+        fn is_open(&mut self) -> bool {
+            let Ok(()) = self.stream.set_nonblocking(true) else {
+                return false;
+            };
+            let mut buf = [0u8; 1];
+            let open = matches!(self.stream.read(&mut buf), Err(e) if e.kind() == io::ErrorKind::WouldBlock);
+            let _ = self.stream.set_nonblocking(false);
+            open
+        }
+    }
+
+    impl<In: Transport> Connector<In> for Bound {
+        type Out = Either<In, BoundTransport>;
+
+        fn connect(&self, details: &ConnectionDetails, chained: Option<In>) -> Result<Option<Self::Out>, ureq::Error> {
+            if chained.is_some() {
+                return Ok(chained.map(Either::A));
+            }
+            let mut last_err = None;
+            for addr in &details.addrs {
+                let SocketAddr::V4(v4) = *addr else {
+                    continue;
+                };
+                let sock = match Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        last_err = Some(ureq::Error::Io(e));
+                        continue;
+                    }
+                };
+                if (!v4.ip().is_loopback() || self.0.is_loopback())
+                    && let Err(e) = sock.bind(&SockAddr::from(SocketAddrV4::new(self.0, 0)))
+                {
+                    last_err = Some(ureq::Error::Io(e));
+                    continue;
+                }
+                match sock.connect_timeout(&SockAddr::from(v4), Duration::from_secs(15)) {
+                    Ok(()) => {
+                        let stream: TcpStream = sock.into();
+                        if details.config.no_delay() {
+                            let _ = stream.set_nodelay(true);
+                        }
+                        let buffers = LazyBuffers::new(details.config.input_buffer_size(), details.config.output_buffer_size());
+                        return Ok(Some(Either::B(BoundTransport::new(stream, buffers))));
+                    }
+                    Err(e) => {
+                        last_err = Some(if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) {
+                            ureq::Error::Timeout(ureq::Timeout::Connect)
+                        } else {
+                            ureq::Error::Io(e)
+                        });
+                    }
+                }
+            }
+            Err(last_err.unwrap_or_else(|| {
+                ureq::Error::Io(io::Error::new(io::ErrorKind::ConnectionRefused, "no IPv4 address reachable"))
+            }))
+        }
+    }
+}
+
+fn agent_config() -> ureq::config::Config {
     ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
         .timeout_recv_body(Some(Duration::from_secs(60)))
         .user_agent(DL_UA)
         .build()
-        .into()
+}
+
+/// Each request gets a time window rather than the whole body: 60 seconds
+/// to read, after which the connection simply asks again from the byte it
+/// reached. A stalled server so costs a minute, never the download.
+/// When `link` is given, outgoing sockets bind to that local IPv4 adapter.
+fn agent_via(link: Option<Ipv4Addr>) -> ureq::Agent {
+    match link {
+        Some(ip) => {
+            use ureq::unversioned::resolver::DefaultResolver;
+            use ureq::unversioned::transport::{Connector, RustlsConnector};
+            ureq::Agent::with_parts(agent_config(), links::Bound(ip).chain(RustlsConnector::default()), DefaultResolver::default())
+        }
+        None => agent_config().into(),
+    }
+}
+
+fn agent() -> ureq::Agent {
+    agent_via(None)
+}
+
+/// Local IPv4 addresses to spread connections across when 2+ physical links
+/// (e.g. Ethernet + Wi-Fi) are up and `Config.links` is enabled; `[None]`
+/// otherwise (let the OS pick the default route).
+fn network_links() -> Vec<Option<Ipv4Addr>> {
+    if config().links {
+        let addrs = crate::platform::lan_addresses();
+        if addrs.len() >= 2 {
+            return addrs.into_iter().map(Some).collect();
+        }
+    }
+    vec![None]
 }
 
 /// Whether trying again could help: timeouts, dropped connections, 5xx,
@@ -314,11 +498,13 @@ pub struct Config {
     pub categories: bool,
     /// Speed limit for all downloads together, bytes a second; 0 is none.
     pub limit: u64,
+    /// Spread connections across every connected network link (Ethernet + Wi-Fi).
+    pub links: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { folder: default_folder().to_string_lossy().into_owned(), ask: true, categories: true, limit: 0 }
+        Self { folder: default_folder().to_string_lossy().into_owned(), ask: true, categories: true, limit: 0, links: true }
     }
 }
 
@@ -782,8 +968,8 @@ fn next_segment(job: &Job, claimed: &Mutex<Vec<usize>>) -> Option<usize> {
 }
 
 /// One connection: fills ranges until nothing is worth taking.
-fn connection(job: &Job, file: &File, url: &str, claimed: &Mutex<Vec<usize>>) -> Result<(), String> {
-    let agent = agent();
+fn connection(job: &Job, file: &File, url: &str, claimed: &Mutex<Vec<usize>>, link: Option<Ipv4Addr>) -> Result<(), String> {
+    let agent = agent_via(link);
     let headers = job.item().headers.clone();
     while let Some(index) = next_segment(job, claimed) {
         if let Err(e) = fill(job, &agent, file, url, &headers, index) {
@@ -809,12 +995,19 @@ fn run_ranged(job: &Arc<Job>, file: &File, url: &str, size: u64) -> Result<(), S
         item.done = fetched(&item.segments);
         n
     };
+    let links = network_links();
     let mut idle_rounds = 0;
     loop {
         let before = job.item().done;
         let claimed = Mutex::new(Vec::new());
         let errors: Vec<String> = std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..connections).map(|_| scope.spawn(|| connection(job, file, url, &claimed))).collect();
+            let claimed = &claimed;
+            let handles: Vec<_> = (0..connections)
+                .map(|i| {
+                    let link = links[i % links.len()];
+                    scope.spawn(move || connection(job, file, url, claimed, link))
+                })
+                .collect();
             handles.into_iter().filter_map(|h| h.join().ok().and_then(Result::err)).collect()
         });
         if job.stop.load(Ordering::Relaxed) {
@@ -1715,6 +1908,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Measures each connected network link (Ethernet, Wi-Fi…) alone for 12 s,
+    /// then all together if 2+ are up: `cargo test --lib -- --ignored --nocapture links_live`.
+    #[test]
+    #[ignore]
+    fn links_live() {
+        let url = std::env::var("UN_LINKS").unwrap_or_else(|_| "https://fsn1-speed.hetzner.com/1GB.bin".into());
+        let addrs = crate::platform::lan_addresses();
+        eprintln!("Detected LAN links: {addrs:?}");
+        assert!(!addrs.is_empty(), "no physical LAN links found");
+        let (_, size, ranged, _) = probe_final(&url, &[]).expect("probe failed");
+        let size = size.expect("server did not report size");
+        assert!(ranged, "server must support Range requests");
+
+        let measure = |label: &str, links: &[Option<Ipv4Addr>], conns: usize| -> f64 {
+            let stop = AtomicBool::new(false);
+            let total = AtomicU64::new(0);
+            let step = size / conns.max(1) as u64;
+            let started = Instant::now();
+            std::thread::scope(|scope| {
+                for i in 0..conns {
+                    let link = links[i % links.len()];
+                    let url = &url;
+                    let stop = &stop;
+                    let total = &total;
+                    let from = i as u64 * step;
+                    let to = ((i + 1) as u64 * step).saturating_sub(1);
+                    scope.spawn(move || {
+                        let agent = agent_via(link);
+                        let Ok(resp) = agent.get(url).header("Range", &format!("bytes={from}-{to}")).call() else {
+                            return;
+                        };
+                        let mut body = resp.into_body();
+                        let mut reader = body.as_reader();
+                        let mut buf = vec![0u8; CHUNK];
+                        while !stop.load(Ordering::Relaxed) {
+                            match reader.read(&mut buf) {
+                                Ok(0) | Err(_) => break,
+                                Ok(n) => {
+                                    total.fetch_add(n as u64, Ordering::Relaxed);
+                                }
+                            }
+                        }
+                    });
+                }
+                std::thread::sleep(Duration::from_secs(12));
+                stop.store(true, Ordering::Relaxed);
+            });
+            let secs = started.elapsed().as_secs_f64();
+            let bytes = total.load(Ordering::Relaxed);
+            let mbps = bytes as f64 / 1_048_576.0 / secs;
+            eprintln!("{label}: {:.1} MB in {secs:.1}s = {mbps:.2} MB/s ({conns} connections)", bytes as f64 / 1_048_576.0);
+            mbps
+        };
+
+        let mut sum = 0.0;
+        for ip in &addrs {
+            sum += measure(&format!("Link {ip}"), &[Some(*ip)], 4);
+        }
+        if addrs.len() >= 2 {
+            let all: Vec<Option<Ipv4Addr>> = addrs.iter().copied().map(Some).collect();
+            let combined = measure("All links together", &all, 8);
+            eprintln!("Sum of individual links: {sum:.2} MB/s vs combined: {combined:.2} MB/s");
+        }
+    }
+
     #[test]
     fn cookies_go_only_to_their_own_site_over_https() {
         assert!(cookie_allowed("https://site.org/file.zip", Some("site.org")));
@@ -1822,7 +2080,7 @@ mod tests {
         assert_eq!(categorize("Dune.MP4"), "Video");
         assert_eq!(categorize("setup.exe"), "Programs");
         assert_eq!(categorize("noext"), "General");
-        let cfg = Config { folder: "D:\\Downloads".into(), ask: true, categories: true, limit: 0 };
+        let cfg = Config { folder: "D:\\Downloads".into(), ask: true, categories: true, limit: 0, links: true };
         assert_eq!(target_dir(&cfg, "Compressed"), PathBuf::from("D:\\Downloads").join("Compressed"));
         assert_eq!(target_dir(&cfg, "General"), PathBuf::from("D:\\Downloads"));
         assert_eq!(target_dir(&Config { categories: false, ..cfg }, "Video"), PathBuf::from("D:\\Downloads"));

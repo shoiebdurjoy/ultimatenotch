@@ -328,6 +328,7 @@ export const fr = {
       defaultFolder: "Dossier de téléchargement",
       ask: "Demander avant chaque téléchargement",
       sort: "Ranger par catégorie (Compressed, Video…)",
+      links: "Utiliser tous les réseaux",
       limit: "Limite de vitesse",
       noLimit: "Sans limite",
       categories: { General: "Général", Compressed: "Archives", Video: "Vidéo", Music: "Musique", Programs: "Programmes", Documents: "Documents" } as Record<string, string>,

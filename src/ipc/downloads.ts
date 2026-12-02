@@ -31,6 +31,8 @@ export interface DownloadsConfig {
   categories: boolean;
   /** Speed limit for all downloads together, bytes a second; 0 is none. */
   limit: number;
+  /** Spread connections across every connected network link (Ethernet + Wi-Fi). */
+  links: boolean;
 }
 
 /** Speed limits offered, bytes a second (0: none). */

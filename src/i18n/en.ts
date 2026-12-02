@@ -328,6 +328,7 @@ export const en: Messages = {
       defaultFolder: "Download folder",
       ask: "Ask before each download",
       sort: "Sort into category folders (Compressed, Video…)",
+      links: "Use every network link",
       limit: "Speed limit",
       noLimit: "No limit",
       categories: { General: "General", Compressed: "Compressed", Video: "Video", Music: "Music", Programs: "Programs", Documents: "Documents" } as Record<string, string>,
