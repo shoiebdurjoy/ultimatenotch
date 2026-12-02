@@ -309,6 +309,7 @@ fn handle(stream: TcpStream) -> io::Result<()> {
     // Of the headers, only the phone's language: its page is written in it.
     let mut french = false;
     let mut length: u64 = 0;
+    let (mut sig_time, mut sig_nonce, mut sig) = (String::new(), String::new(), String::new());
     for _ in 0..64 {
         let line = read_line(&mut reader)?;
         if line.trim().is_empty() {
@@ -320,6 +321,12 @@ fn handle(stream: TcpStream) -> io::Result<()> {
                 french = prefers_french(value);
             } else if name.eq_ignore_ascii_case("content-length") {
                 length = value.trim().parse().unwrap_or(0);
+            } else if name.eq_ignore_ascii_case("x-un-time") {
+                sig_time = value.trim().chars().take(20).collect();
+            } else if name.eq_ignore_ascii_case("x-un-nonce") {
+                sig_nonce = value.trim().chars().take(64).collect();
+            } else if name.eq_ignore_ascii_case("x-un-sig") {
+                sig = value.trim().chars().take(64).collect();
             }
         }
     }
@@ -331,15 +338,22 @@ fn handle(stream: TcpStream) -> io::Result<()> {
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
         let mut parts = path.split('/');
         let (token, what, id, view) = (parts.next().unwrap_or(""), parts.next(), parts.next(), parts.next());
+        // A file link the phone opens itself carries its proof in the query;
+        // it is signed over the path alone.
+        let q = |k: &str| query.split('&').filter_map(|kv| kv.split_once('=')).find(|(n, _)| *n == k).map(|(_, v)| v.to_owned()).unwrap_or_default();
+        let (qt, qn, qs) = (q("t"), q("n"), q("s"));
+        let link_proof = crate::deck::Proof { time: &qt, nonce: &qn, signature: &qs };
+        let header_proof = crate::deck::Proof { time: &sig_time, nonce: &sig_nonce, signature: &sig };
+        let plain_path = format!("/d/{path}");
         match (method, what) {
-            ("GET" | "HEAD", Some("shelf")) if crate::deck::authorized(token) => {
+            ("GET" | "HEAD", Some("shelf")) if crate::deck::verified(token, "GET", &plain_path, &link_proof) => {
                 let file = id.and_then(|i| i.parse().ok()).and_then(crate::shelf::phone_file);
                 return match file {
                     Some(file) => send_file(&mut out, &file, view == Some("view"), method == "HEAD", french),
                     None => reply(&mut out, "404 Not Found", "text/plain; charset=utf-8", b"", false),
                 };
             }
-            ("POST", Some("upload")) if crate::deck::authorized(token) => {
+            ("POST", Some("upload")) if crate::deck::verified(token, "POST", target, &header_proof) => {
                 let name = query
                     .split('&')
                     .filter_map(|kv| kv.split_once('='))
@@ -361,7 +375,8 @@ fn handle(stream: TcpStream) -> io::Result<()> {
     }
     // The phone Deck: a trackpad and remote (see deck).
     if target.starts_with("/d/") {
-        return match crate::deck::route(method, target, french) {
+        let proof = crate::deck::Proof { time: &sig_time, nonce: &sig_nonce, signature: &sig };
+        return match crate::deck::route(method, target, french, &proof) {
             Some((status, kind, body)) => reply(&mut out, status, kind, body.as_bytes(), false),
             None => reply(
                 &mut out,

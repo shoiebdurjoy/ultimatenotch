@@ -31,10 +31,15 @@ pub fn dock_set(app: AppHandle, on: bool, hide_taskbar: bool) -> Result<(), Stri
         restore_taskbar();
         return Ok(());
     }
-    if hide_taskbar && !crate::platform::taskbar_autohide() {
-        crate::platform::set_taskbar_autohide(true);
-        HID_TASKBAR.store(true, Ordering::Relaxed);
-    } else if !hide_taskbar {
+    if hide_taskbar {
+        if !crate::platform::taskbar_autohide() {
+            crate::platform::set_taskbar_autohide(true);
+            HID_TASKBAR.store(true, Ordering::Relaxed);
+        }
+        // Auto-hide gives the screen's full height; hiding keeps it away.
+        crate::platform::set_taskbar_visible(false);
+        watch_taskbar();
+    } else {
         restore_taskbar();
     }
     let monitor = app
@@ -80,6 +85,28 @@ fn restore_taskbar() {
     if HID_TASKBAR.swap(false, Ordering::Relaxed) {
         crate::platform::set_taskbar_autohide(false);
     }
+    crate::platform::set_taskbar_visible(true);
+}
+
+/// Keeps the taskbar hidden while the dock replaces it: Windows shows it
+/// again after a sleep or an Explorer restart. One cheap check every 3 s,
+/// and only while the option is on.
+fn watch_taskbar() {
+    static WATCHING: AtomicBool = AtomicBool::new(false);
+    if WATCHING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    std::thread::spawn(|| {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            let w = crate::settings::get().widgets;
+            if !(w.dock && w.hide_taskbar) {
+                WATCHING.store(false, Ordering::Relaxed);
+                return;
+            }
+            crate::platform::set_taskbar_visible(false);
+        }
+    });
 }
 
 /// At start: the Dock as the settings left it.

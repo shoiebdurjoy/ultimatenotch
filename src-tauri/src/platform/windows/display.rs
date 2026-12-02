@@ -401,6 +401,34 @@ pub fn set_taskbar_autohide(on: bool) {
     unsafe { SHAppBarMessage(ABM_SETSTATE, &mut data) };
 }
 
+/// Shows or hides Windows' taskbars (main and other screens'). With the
+/// dock in their place, auto-hide alone lets Windows pop them back up for
+/// any app asking for attention; hidden, they stay out of the way.
+pub fn set_taskbar_visible(visible: bool) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, FindWindowW, IsWindowVisible, SW_HIDE, SW_SHOWNA, ShowWindow};
+    use windows::core::w;
+    let mut changed = false;
+    // SAFETY: lookups by class; shown or hidden, never destroyed.
+    unsafe {
+        let mut bars = Vec::new();
+        if let Ok(main) = FindWindowW(w!("Shell_TrayWnd"), None) {
+            bars.push(main);
+        }
+        let mut after = None;
+        while let Ok(next) = FindWindowExW(None, after, w!("Shell_SecondaryTrayWnd"), None) {
+            bars.push(next);
+            after = Some(next);
+        }
+        for bar in bars {
+            if IsWindowVisible(bar).as_bool() != visible {
+                let _ = ShowWindow(bar, if visible { SW_SHOWNA } else { SW_HIDE });
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
 /// Opens the Start menu: a press of the Windows key.
 pub fn open_start_menu() {
     use windows::Win32::UI::Input::KeyboardAndMouse::{

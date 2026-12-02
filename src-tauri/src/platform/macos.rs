@@ -356,3 +356,7 @@ pub fn window_icon_png(_id: isize, _size: u32) -> Option<Vec<u8>> {
 }
 
 pub fn set_rounded_region(_w: &tauri::WebviewWindow, _rects: &[(crate::island::geometry::PhysRect, i32)]) {}
+
+pub fn set_taskbar_visible(_visible: bool) -> bool {
+    false
+}

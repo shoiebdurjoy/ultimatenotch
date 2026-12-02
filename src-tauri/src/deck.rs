@@ -18,29 +18,50 @@ const LIFETIME: Duration = Duration::from_secs(10 * 365 * 24 * 60 * 60);
 /// A single request never moves the pointer further than this.
 const MAX_STEP: i32 = 400;
 
-struct Link {
-    token: String,
+use crate::deck_auth::Pair;
+
+/// What a request proves: its time, nonce and signature (headers, or the
+/// query for links the phone opens directly).
+pub struct Proof<'a> {
+    pub time: &'a str,
+    pub nonce: &'a str,
+    pub signature: &'a str,
 }
 
 static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
 
-/// Where the link's token is kept, so it survives restarts.
-fn token_file() -> Option<std::path::PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("Ultimate Notch").join("deck-token"))
+/// Where the pairing is kept (id and secret), so it survives restarts.
+fn pair_file() -> Option<std::path::PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("Ultimate Notch").join("deck-pair"))
 }
 
-/// At start: a phone linked before keeps working.
+/// At start: a phone paired before keeps working. The old unsigned link
+/// (deck-token) is dropped: its phone scans the new code once.
 pub fn start(app: &tauri::AppHandle) {
     let _ = APP.set(app.clone());
-    let saved = token_file().and_then(|f| std::fs::read_to_string(f).ok()).map(|t| t.trim().to_owned());
-    if let Some(token) = saved.filter(|t| t.len() == 32 && t.bytes().all(|b| b.is_ascii_hexdigit())) {
-        *link() = Some(Link { token });
+    if let Some(old) = pair_file().and_then(|f| f.parent().map(|d| d.join("deck-token"))) {
+        let _ = std::fs::remove_file(old);
+    }
+    if let Some(pair) = pair_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|l| Pair::from_line(&l)) {
+        *link() = Some(pair);
         share::start_server();
     }
 }
 
+/// The pairing, when a phone is paired.
+pub fn pair() -> Option<Pair> {
+    link().clone()
+}
+
+/// Whether a request carries the paired phone's signature, fresh and once.
+pub fn verified(id: &str, method: &str, target: &str, proof: &Proof) -> bool {
+    let Some(pair) = pair() else { return false };
+    share::same_token(&pair.id, id) && crate::deck_auth::verify(&pair, method, target, proof.time, proof.nonce, proof.signature)
+}
+
 /// The PC's network name, which phones resolve on their own (mDNS): the
 /// link then survives the router giving the PC a new address.
+#[allow(dead_code)]
 fn name_host(port: u16) -> String {
     std::env::var("COMPUTERNAME")
         .ok()
@@ -49,9 +70,9 @@ fn name_host(port: u16) -> String {
         .unwrap_or_default()
 }
 
-static LINK: LazyLock<Mutex<Option<Link>>> = LazyLock::new(Mutex::default);
+static LINK: LazyLock<Mutex<Option<Pair>>> = LazyLock::new(Mutex::default);
 
-fn link() -> std::sync::MutexGuard<'static, Option<Link>> {
+fn link() -> std::sync::MutexGuard<'static, Option<Pair>> {
     LINK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -118,6 +139,14 @@ fn key_of(name: &str) -> Option<Key> {
     })
 }
 
+/// A parameter the phone sent sealed (`e`): typed text, clipboard, links
+/// travel encrypted and authenticated; None if altered or not sealed.
+fn sealed_text(query: &str) -> Option<String> {
+    let raw = query.split('&').filter_map(|kv| kv.split_once('=')).find(|(k, _)| *k == "e")?.1;
+    let bytes = pair()?.open(&crate::downloads::percent_decode(raw))?;
+    String::from_utf8(bytes).ok()
+}
+
 /// A query's text value, percent-decoded (`+` is a space).
 fn query_text(query: &str, key: &str) -> Option<String> {
     let raw = query.split('&').filter_map(|kv| kv.split_once('=')).find(|(k, _)| *k == key)?.1;
@@ -152,24 +181,26 @@ fn deck_apps() -> Vec<crate::launcher::LaunchApp> {
 pub fn deck_start() -> Result<PhoneLink, String> {
     let (ip, port) = share::server_address()?;
     // The same link every time: a phone that scanned it once stays linked.
-    let token = {
+    let pair = {
         let mut linked = link();
         match linked.as_ref() {
-            Some(l) => l.token.clone(),
+            Some(p) => p.clone(),
             None => {
-                let token = share::new_token().map_err(|e| e.to_string())?;
-                let file = token_file().ok_or("no app folder")?;
+                let pair = Pair::new()?;
+                let file = pair_file().ok_or("no app folder")?;
                 if let Some(dir) = file.parent() {
                     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 }
-                std::fs::write(&file, &token).map_err(|e| format!("could not save the phone link: {e}"))?;
-                *linked = Some(Link { token: token.clone() });
-                log::info!("deck: a phone link was made");
-                token
+                std::fs::write(&file, pair.to_line()).map_err(|e| format!("could not save the phone link: {e}"))?;
+                *linked = Some(pair.clone());
+                log::info!("deck: a phone was paired");
+                pair
             }
         }
     };
-    let url = format!("http://{ip}:{port}/d/{token}");
+    // The secret rides in the fragment (#), which browsers never send.
+    let url = format!("http://{ip}:{port}/d/{}#k={}", pair.id, pair.key_hex());
+    let token = pair.id.clone();
     let (qr_size, qr_path) = share::qr_code(&url)?;
     Ok(PhoneLink {
         token,
@@ -178,11 +209,6 @@ pub fn deck_start() -> Result<PhoneLink, String> {
         qr_path,
         expires_in_secs: LIFETIME.as_secs(),
     })
-}
-
-/// Whether `token` is the linked phone's.
-pub fn authorized(token: &str) -> bool {
-    link().as_ref().is_some_and(|l| share::same_token(&l.token, token))
 }
 
 /// Largest file a phone may send at once.
@@ -223,7 +249,7 @@ pub fn receive(reader: &mut impl std::io::Read, length: u64, name: &str) -> Resu
 #[tauri::command]
 pub fn deck_stop() {
     *link() = None;
-    if let Some(file) = token_file() {
+    if let Some(file) = pair_file() {
         let _ = std::fs::remove_file(file);
     }
 }
@@ -363,13 +389,13 @@ fn tool(action: &str, query: &str) -> Option<Reply> {
             crate::downloads::downloads_resume(i);
             ok()
         }),
-        "clip" => match query_text(query, "t") {
+        "clip" => match sealed_text(query) {
             Some(t) if !t.is_empty() && t.len() <= 3000 => {
                 crate::platform::write_clipboard(&crate::clipboard::ClipContent::Text(t)).map_or_else(|_| bad(), |()| ok())
             }
             _ => bad(),
         },
-        "openurl" => match query_text(query, "u").as_deref().and_then(safe_web_link) {
+        "openurl" => match sealed_text(query).as_deref().and_then(safe_web_link) {
             Some(u) => run_power("rundll32.exe", &["url.dll,FileProtocolHandler", &u]),
             None => bad(),
         },
@@ -411,21 +437,21 @@ pub fn input_of(action: &str, query: &str) -> Option<DeckInput> {
 }
 
 /// `/d/<token>` (the page) and `POST /d/<token>/<action>?…` (an input).
-pub fn route(method: &str, target: &str, french: bool) -> Option<(&'static str, &'static str, String)> {
+pub fn route(method: &str, target: &str, french: bool, proof: &Proof) -> Option<(&'static str, &'static str, String)> {
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let mut parts = path.trim_matches('/').split('/');
     if parts.next() != Some("d") {
         return None;
     }
-    let token = parts.next()?;
-    {
-        let linked = link();
-        match linked.as_ref() {
-            Some(l) if share::same_token(&l.token, token) => {}
-            _ => return None,
-        }
-    }
+    let id = parts.next()?;
     let (first, second) = (parts.next(), parts.next());
+    // The page itself holds no secret: served to the paired id. Anything
+    // else must be signed by the phone that holds the secret.
+    let page_only = method == "GET" && first.is_none();
+    let paired = pair().is_some_and(|p| share::same_token(&p.id, id));
+    if !paired || (!page_only && !verified(id, method, target, proof)) {
+        return None;
+    }
     // The notch's tools first; each runs once.
     if method == "POST"
         && second.is_none()
@@ -436,10 +462,17 @@ pub fn route(method: &str, target: &str, french: bool) -> Option<(&'static str, 
     }
     Some(match (method, first, second) {
         ("GET", None, _) => ("200 OK", "text/html; charset=utf-8", page(french)),
-        ("GET", Some("state"), None) => ("200 OK", "application/json; charset=utf-8", state().to_string()),
+        // Encrypted: what the PC says stays unreadable to anyone listening.
+        ("GET", Some("state"), None) => match pair() {
+            Some(p) => ("200 OK", "text/plain; charset=utf-8", p.seal(state().to_string().as_bytes())),
+            None => bad(),
+        },
         ("GET", Some("apps"), None) => {
             let names: Vec<String> = deck_apps().into_iter().map(|a| a.name).collect();
-            ("200 OK", "application/json; charset=utf-8", serde_json::to_string(&names).unwrap_or_default())
+            match pair() {
+                Some(p) => ("200 OK", "text/plain; charset=utf-8", p.seal(serde_json::to_string(&names).unwrap_or_default().as_bytes())),
+                None => bad(),
+            }
         }
         ("POST", Some("launch"), None) => {
             let app = query_int(query, "i").and_then(|i| deck_apps().into_iter().nth(i.max(0) as usize));
@@ -448,14 +481,14 @@ pub fn route(method: &str, target: &str, french: bool) -> Option<(&'static str, 
                 _ => ("400 Bad Request", "text/plain; charset=utf-8", String::new()),
             }
         }
-        ("POST", Some("type"), None) => match query_text(query, "t") {
+        ("POST", Some("type"), None) => match sealed_text(query) {
             Some(text) if !text.is_empty() && text.chars().count() <= 1000 => {
                 crate::platform::deck_type(&text);
                 ("204 No Content", "text/plain; charset=utf-8", String::new())
             }
             _ => ("400 Bad Request", "text/plain; charset=utf-8", String::new()),
         },
-        ("POST", Some("download"), None) => match query_text(query, "u").as_deref().and_then(safe_web_link) {
+        ("POST", Some("download"), None) => match sealed_text(query).as_deref().and_then(safe_web_link) {
             Some(link) => {
                 tauri::async_runtime::spawn(crate::downloads::downloads_add(link, None, None));
                 ("204 No Content", "text/plain; charset=utf-8", String::new())
@@ -479,11 +512,10 @@ fn page(french: bool) -> String {
     } else {
         ("Slide to move · tap to click · two fingers: scroll, or tap for right-click", "Ultimate Notch · on your Wi-Fi only")
     };
-    let port = share::server_address().map(|(_, p)| p).unwrap_or(0);
     PAGE.replace("{lang}", if french { "fr" } else { "en" })
         .replace("{hint}", hint)
         .replace("{foot}", foot)
-        .replace("{namehost}", &name_host(port))
+        .replace("{namehost}", "")
 }
 
 const PAGE: &str = include_str!("deck_page.html");
@@ -516,7 +548,9 @@ mod tests {
 
     #[test]
     fn an_unknown_token_gets_nothing() {
-        assert!(route("GET", "/d/nope", false).is_none());
-        assert!(route("GET", "/x/nope", false).is_none());
+        let none = Proof { time: "", nonce: "", signature: "" };
+        assert!(route("GET", "/d/nope", false, &none).is_none());
+        assert!(route("GET", "/x/nope", false, &none).is_none());
+        assert!(route("POST", "/d/nope/shutdown", false, &none).is_none(), "unsigned: refused");
     }
 }

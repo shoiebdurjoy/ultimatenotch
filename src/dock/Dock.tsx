@@ -5,7 +5,7 @@
  * open bounces while it starts. Hovering an app lists its windows, as the
  * taskbar does. The open windows are read every 1.5 s, one cheap Windows call.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { getLauncherApps, launchApp, type LauncherApp } from "../ipc/launcher";
@@ -195,15 +195,20 @@ export function Dock() {
     return () => clearTimeout(timer);
   }, [tiles, bouncing]);
 
-  // Only the pill takes clicks: the window's region follows it.
-  useEffect(() => {
+  // Only the pill takes clicks: the window's region follows it. Set
+  // before the first paint (layout effect), from the list's final layout
+  // size, not its animated one: it never shows cut at its first frame.
+  useLayoutEffect(() => {
     const el = dockRef.current;
     if (!el) return;
     const send = () => {
-      const rects = [el, popRef.current]
-        .filter((n): n is HTMLDivElement => Boolean(n))
-        .map((n) => [n.getBoundingClientRect(), parseFloat(getComputedStyle(n).borderTopLeftRadius) || 0] as const)
-        .map(([r, radius]) => [r.left, r.top, r.width, r.height, radius]);
+      const pill = el.getBoundingClientRect();
+      const rects: number[][] = [[pill.left, pill.top, pill.width, pill.height, parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0]];
+      const pop = popRef.current;
+      if (pop && hover) {
+        const w = pop.offsetWidth;
+        rects.push([hover.x - w / 2, pop.offsetTop, w, pop.offsetHeight, 16]);
+      }
       invoke("dock_region", { rects }).catch(() => {});
     };
     const observer = new ResizeObserver(send);
@@ -248,9 +253,10 @@ export function Dock() {
       key={hovered.key}
       className="dock-pop"
       style={{ left: hover?.x ?? 0, x: "-50%" }}
-      initial={{ opacity: 0, y: 6, scale: 0.97 }}
+      initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ type: "spring", stiffness: 600, damping: 38 }}
+      // A breath of delay: the region is in place before it shows.
+      transition={{ opacity: { duration: 0.16, delay: 0.06 }, y: { type: "spring", stiffness: 600, damping: 38, delay: 0.06 } }}
       onMouseEnter={() => clearTimeout(hideTimer.current)}
       onMouseLeave={() => onHover(null, null)}
     >

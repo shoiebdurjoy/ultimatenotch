@@ -40,6 +40,9 @@ rrule = "0.14.0"
 chrono-tz = "0.10.4"
 chrono = "0.4.45"
 tauri-plugin-dialog = "2"
+hmac = "0.12"
+sha2 = "0.10"
+chacha20 = "0.9"
 
 # Same version as Tauri's own dependency, so HWND types match.
 [target.'cfg(windows)'.dependencies]

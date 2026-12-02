@@ -7,6 +7,7 @@ mod clipboard;
 mod companion;
 mod controls;
 mod deck;
+mod deck_auth;
 mod dock;
 mod downloads;
 mod drawer;
