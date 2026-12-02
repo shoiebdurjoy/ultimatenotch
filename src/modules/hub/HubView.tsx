@@ -8,6 +8,7 @@
 import { useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { invoke } from "@tauri-apps/api/core";
 import { updateSettings, useSettings } from "../../settings/store";
 import type { Settings } from "../../ipc/settings";
 import { findPlaces, setDock, setWallpaper, startDeck, stopDeck, type Place } from "../../ipc/widgets";
@@ -380,6 +381,21 @@ export function HubView() {
             </button>
           )}
           <span className="hub-note">{error ?? (w.wallpaper ? w.wallpaper.split(/[\\/]/).pop() : t.wallpaperHint)}</span>
+        </div>
+      </Section>
+
+      <Section title={t.browser}>
+        <div className="hub-row">
+          <button
+            className="hub-button"
+            onClick={(e) => {
+              stop(e);
+              invoke("bridge_open_extension").catch(ignore);
+            }}
+          >
+            {t.browserOpen}
+          </button>
+          <span className="hub-note">{t.browserHint}</span>
         </div>
       </Section>
 

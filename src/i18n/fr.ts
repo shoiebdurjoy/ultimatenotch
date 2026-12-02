@@ -310,6 +310,9 @@ export const fr = {
     states: { queued: "En attente", running: "Téléchargement", paused: "En pause", done: "Terminé", failed: "Échec" },
   },
   hub: {
+    browser: "Téléchargements du navigateur · comme IDM",
+    browserOpen: "Ouvrir le dossier de l'extension",
+    browserHint: "chrome://extensions › Mode développeur › Charger l'extension non empaquetée › ce dossier",
     look: "Apparence",
     tabs: "Onglets · ‹ › pour déplacer, clic pour masquer ou afficher",
     moveLeft: "Vers la gauche",

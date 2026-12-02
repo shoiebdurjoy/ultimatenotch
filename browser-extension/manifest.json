@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Ultimate Notch Downloader",
+  "version": "1.0.0",
+  "description": "Sends downloads and the videos and audio on pages to Ultimate Notch's download manager, with many connections at once.",
+  "permissions": ["downloads", "webRequest", "cookies", "storage", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "action": { "default_title": "Ultimate Notch Downloader" }
+}

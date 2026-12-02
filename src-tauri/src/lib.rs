@@ -1,6 +1,7 @@
 mod agents;
 mod agents_phone;
 mod apply;
+mod bridge;
 mod calendar;
 mod clipboard;
 mod companion;
@@ -148,6 +149,7 @@ pub fn run() {
             wallpaper::restore(app.handle());
             dock::restore(app.handle());
             downloads::start(app.handle());
+            bridge::start();
             island::start_shortcut(app.handle());
             files::start();
             apply::at_start(app.handle());
@@ -260,6 +262,7 @@ pub fn run() {
             downloads::downloads_reveal,
             downloads::downloads_find,
             dock::dock_start_menu,
+            bridge::bridge_open_extension,
             dock::dock_windows,
             dock::dock_focus,
             dock::dock_region,

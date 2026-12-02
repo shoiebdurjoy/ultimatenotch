@@ -75,6 +75,24 @@ pub struct Item {
     pub added: u64,
     #[serde(default)]
     segments: Vec<Segment>,
+    /// Sent with every request: the browser's cookies, referrer and agent,
+    /// so downloads behind a login work (from the browser extension).
+    #[serde(default, skip_serializing)]
+    headers: Vec<(String, String)>,
+}
+
+/// Only these headers are passed on from the browser.
+const PASSED: [&str; 4] = ["cookie", "referer", "user-agent", "origin"];
+
+/// A GET with the download's headers.
+fn get(agent: &ureq::Agent, url: &str, headers: &[(String, String)]) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+    let mut req = agent.get(url);
+    for (k, v) in headers {
+        if PASSED.contains(&k.to_ascii_lowercase().as_str()) {
+            req = req.header(k.as_str(), v.as_str());
+        }
+    }
+    req
 }
 
 struct Job {
@@ -230,9 +248,8 @@ fn write_at(file: &File, buf: &[u8], offset: u64) -> std::io::Result<()> {
 // ---- The engine ------------------------------------------------------------
 
 /// What the server says about a URL: size, ranges, name.
-fn probe(url: &str) -> Result<(Option<u64>, bool, String), String> {
-    let resp = agent()
-        .get(url)
+fn probe(url: &str, headers: &[(String, String)]) -> Result<(Option<u64>, bool, String), String> {
+    let resp = get(&agent(), url, headers)
         .header("Range", "bytes=0-0")
         .call()
         .map_err(|e| e.to_string())?;
@@ -255,6 +272,7 @@ fn probe(url: &str) -> Result<(Option<u64>, bool, String), String> {
 /// left, until nothing is worth taking.
 fn connection(job: &Job, file: &File, url: &str, mut index: usize) -> Result<(), String> {
     let agent = agent();
+    let headers = job.item().headers.clone();
     loop {
         let (from, to) = {
             let item = job.item();
@@ -262,8 +280,7 @@ fn connection(job: &Job, file: &File, url: &str, mut index: usize) -> Result<(),
             (s.pos, s.end)
         };
         if from < to {
-            let resp = agent
-                .get(url)
+            let resp = get(&agent, url, &headers)
                 .header("Range", &format!("bytes={from}-{}", to - 1))
                 .call()
                 .map_err(|e| e.to_string())?;
@@ -305,11 +322,11 @@ fn connection(job: &Job, file: &File, url: &str, mut index: usize) -> Result<(),
 }
 
 fn run_file(job: &Arc<Job>) -> Result<(), String> {
-    let (url, path) = {
+    let (url, path, headers) = {
         let item = job.item();
-        (item.url.clone(), PathBuf::from(&item.path))
+        (item.url.clone(), PathBuf::from(&item.path), item.headers.clone())
     };
-    let (size, ranged, _) = probe(&url)?;
+    let (size, ranged, _) = probe(&url, &headers)?;
     let part = part_path(&path);
     let file = OpenOptions::new().create(true).write(true).truncate(false).open(&part).map_err(|e| e.to_string())?;
     match (size, ranged) {
@@ -343,7 +360,7 @@ fn run_file(job: &Arc<Job>) -> Result<(), String> {
         }
         _ => {
             // No ranges: one connection, from the start.
-            let resp = agent().get(&url).call().map_err(|e| e.to_string())?;
+            let resp = get(&agent(), &url, &headers).call().map_err(|e| e.to_string())?;
             let mut body = resp.into_body();
             let mut reader = body.as_reader();
             let mut buf = vec![0u8; CHUNK];
@@ -411,8 +428,8 @@ pub fn best_variant(base: &str, text: &str) -> Option<String> {
     best.map(|(_, u)| u)
 }
 
-fn fetch_text(url: &str) -> Result<String, String> {
-    let mut resp = agent().get(url).call().map_err(|e| e.to_string())?;
+fn fetch_text(url: &str, headers: &[(String, String)]) -> Result<String, String> {
+    let mut resp = get(&agent(), url, headers).call().map_err(|e| e.to_string())?;
     let mut text = String::new();
     resp.body_mut()
         .as_reader()
@@ -424,16 +441,16 @@ fn fetch_text(url: &str) -> Result<String, String> {
 
 fn run_hls(job: &Arc<Job>) -> Result<(), String> {
     use std::io::Write;
-    let (url, path, workers) = {
+    let (url, path, workers, headers) = {
         let item = job.item();
-        (item.url.clone(), PathBuf::from(&item.path), item.connections.max(1) as usize)
+        (item.url.clone(), PathBuf::from(&item.path), item.connections.max(1) as usize, item.headers.clone())
     };
     let mut playlist_url = url.clone();
-    let mut text = fetch_text(&url)?;
+    let mut text = fetch_text(&url, &headers)?;
     if text.contains("#EXT-X-STREAM-INF")
         && let Some(variant) = best_variant(&url, &text)
     {
-        text = fetch_text(&variant)?;
+        text = fetch_text(&variant, &headers)?;
         playlist_url = variant;
     }
     if text.lines().any(|l| l.starts_with("#EXT-X-KEY") && !l.contains("METHOD=NONE")) {
@@ -467,8 +484,7 @@ fn run_hls(job: &Arc<Job>) -> Result<(), String> {
                         std::thread::sleep(Duration::from_millis(20));
                     }
                     let mut data = Vec::new();
-                    let got = agent
-                        .get(&parts[i])
+                    let got = get(&agent, &parts[i], &headers)
                         .call()
                         .map_err(|e| e.to_string())
                         .and_then(|mut r| r.body_mut().as_reader().read_to_end(&mut data).map_err(|e| e.to_string()));
@@ -642,6 +658,11 @@ pub fn downloads_list() -> Vec<Item> {
 /// Adds a download; `connections` 1–16 (default 8).
 #[tauri::command]
 pub async fn downloads_add(url: String, connections: Option<u8>, name: Option<String>) -> Result<u64, String> {
+    add(url, connections, name, Vec::new())
+}
+
+/// Adds a download with the browser's headers (the extension's bridge).
+pub fn add(url: String, connections: Option<u8>, name: Option<String>, headers: Vec<(String, String)>) -> Result<u64, String> {
     let url = url.trim().to_owned();
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err("only http(s) links".into());
@@ -650,7 +671,7 @@ pub async fn downloads_add(url: String, connections: Option<u8>, name: Option<St
     let chosen = match name.filter(|n| !n.trim().is_empty()) {
         Some(n) => clean_name(&n),
         None if hls => format!("{}.ts", name_from(&url, None).trim_end_matches(".m3u8")),
-        None => probe(&url).map(|(_, _, n)| n).unwrap_or_else(|_| name_from(&url, None)),
+        None => probe(&url, &headers).map(|(_, _, n)| n).unwrap_or_else(|_| name_from(&url, None)),
     };
     let path = free_path(&downloads_dir(), &chosen);
     let id = now_ms();
@@ -668,6 +689,7 @@ pub async fn downloads_add(url: String, connections: Option<u8>, name: Option<St
         hls,
         added: now_ms(),
         segments: Vec::new(),
+        headers,
     };
     jobs().insert(0, Job::new(item));
     schedule();
@@ -800,7 +822,7 @@ pub async fn downloads_find(url: String) -> Result<Vec<FoundMedia>, String> {
     if let Some(kind) = media_kind(&url) {
         return Ok(vec![FoundMedia { name: name_from(&url, None), url, kind }]);
     }
-    let html = fetch_text(&url)?;
+    let html = fetch_text(&url, &[])?;
     Ok(media_in(&url, &html))
 }
 
@@ -838,7 +860,7 @@ mod tests {
         let job = Job::new(Item {
             id: 1, url: url.into(), name: "10Mb.dat".into(), path: path.to_string_lossy().into_owned(),
             size: None, done: 0, speed: 0, connections: 8, state: State::Running, error: None,
-            hls: false, added: 0, segments: Vec::new(),
+            hls: false, added: 0, segments: Vec::new(), headers: Vec::new(),
         });
         let t = Instant::now();
         run_file(&job).unwrap();
