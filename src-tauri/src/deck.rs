@@ -389,6 +389,43 @@ fn run_power(program: &str, args: &[&str]) -> Reply {
     }
 }
 
+/// A program in System32 by full path: no other folder's copy is run.
+fn system_tool(name: &str) -> String {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    format!(r"{root}\System32\{name}")
+}
+
+/// Sleep (not hibernate): powrprof's SetSuspendState, as Start › Sleep does.
+#[cfg(windows)]
+fn sleep_now() {
+    // SAFETY: a plain call: no hibernate, no force, wake timers as set.
+    let _ = unsafe { windows::Win32::System::Power::SetSuspendState(false, false, false) };
+}
+
+#[cfg(not(windows))]
+fn sleep_now() {}
+
+/// A phone whose saved address stopped answering (the router gave the PC
+/// a new one) looks for its PC: `GET /d/<id>/here?c=<challenge>`. Only the
+/// paired PC can answer, with an HMAC of the challenge and of the address
+/// the phone dialled, under the shared secret: a host that relays the
+/// real PC's answer gives the PC's address, not its own, and is refused.
+/// Unsigned on purpose (the phone is on another address); a HERE never
+/// passes as a request (its time is 0, always stale).
+pub fn here(target: &str, dialled: &str) -> Option<String> {
+    let (path, query) = target.split_once('?')?;
+    let id = path.strip_prefix("/d/")?.strip_suffix("/here")?;
+    let pair = pair()?;
+    if !share::same_token(&pair.id, id) {
+        return None;
+    }
+    let c = query_text(query, "c")?;
+    if c.len() < 16 || c.len() > 64 || !c.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(pair.sign("HERE", &format!("/d/{id}/here"), 0, &format!("{c}@{dialled}")))
+}
+
 /// The notch's own tools, asked from the phone; None for other actions.
 fn tool(action: &str, query: &str) -> Option<Reply> {
     use crate::controls::PowerMode;
@@ -442,9 +479,18 @@ fn tool(action: &str, query: &str) -> Option<Reply> {
             Some(u) => run_power("rundll32.exe", &["url.dll,FileProtocolHandler", &u]),
             None => bad(),
         },
-        "sleep" => run_power("rundll32.exe", &["powrprof.dll,SetSuspendState", "0,1,0"]),
-        "restart" => run_power("shutdown.exe", &["/r", "/t", "5"]),
-        "shutdown" => run_power("shutdown.exe", &["/s", "/t", "5"]),
+        // After the reply: the phone hears "done" before the PC goes.
+        "sleep" => {
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(800));
+                sleep_now();
+            });
+            ok()
+        }
+        "restart" => run_power(&system_tool("shutdown.exe"), &["/r", "/t", "10"]),
+        "shutdown" => run_power(&system_tool("shutdown.exe"), &["/s", "/t", "10"]),
+        // Changed one's mind within the 10 seconds.
+        "abort" => run_power(&system_tool("shutdown.exe"), &["/a"]),
         _ => return None,
     })
 }

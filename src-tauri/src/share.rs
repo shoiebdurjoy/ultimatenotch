@@ -373,6 +373,18 @@ fn handle(stream: TcpStream) -> io::Result<()> {
             _ => {}
         }
     }
+    // A phone looking for its PC at a new address (see deck::here).
+    let dialled = out.local_addr().map(|a| a.ip().to_string()).unwrap_or_default();
+    if method == "GET"
+        && let Some(answer) = crate::deck::here(target, &dialled)
+    {
+        return write!(
+            out,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{answer}",
+            answer.len()
+        )
+        .and_then(|()| out.flush());
+    }
     // The phone Deck: a trackpad and remote (see deck).
     if target.starts_with("/d/") {
         let proof = crate::deck::Proof { time: &sig_time, nonce: &sig_nonce, signature: &sig };

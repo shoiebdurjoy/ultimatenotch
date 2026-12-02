@@ -46,6 +46,10 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;heigh
 #toast.on{opacity:1}
 #off{display:none;padding:10px;border-radius:12px;background:#3a2a10;color:#ffcf70;font-size:13px;text-align:center}
 
+.drop{display:grid;place-items:center;gap:4px;width:100%;padding:22px 12px;border-radius:18px;background:#0a84ff22;border:1.5px dashed #0a84ff88;color:#fff;font-size:28px;text-align:center;cursor:pointer}
+.drop b{font-size:15px}.drop span{font-size:11px;color:#ffffff80}
+#upbar{height:6px;margin-top:10px}
+button.arm{background:#ff453a!important;color:#fff!important}
 .hint{font-size:11px;color:#ffffff60;margin:0 2px 8px}
 .ag{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:14px;background:#ffffff0a}
 .ag i{width:9px;height:9px;border-radius:50%;flex:none;background:#8e8e93}
@@ -58,7 +62,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;heigh
 footer{text-align:center;color:#ffffff38;font-size:11px}
 </style></head><body><main>
 <div id="off">PC not reachable: is it on, and this phone on the same Wi-Fi?</div>
-<nav><button class="on" data-tab="notch">Notch</button><button data-tab="pad">Pad</button><button data-tab="keys">Keys</button><button data-tab="apps">Apps</button><button data-tab="pc">PC</button></nav>
+<nav><button class="on" data-tab="notch">Notch</button><button data-tab="pad">Pad</button><button data-tab="keys">Keys</button><button data-tab="files">Files</button><button data-tab="apps">Apps</button><button data-tab="pc">PC</button></nav>
 
 <section id="s-notch" class="on">
 <div class="card"><h3>Now playing</h3>
@@ -73,7 +77,6 @@ footer{text-align:center;color:#ffffff38;font-size:11px}
 <div class="card"><h3>AI agents</h3><div class="list" id="agents"></div><div id="usage"></div></div>
 <div class="card"><h3>Notifications</h3><div class="list" id="notifs"></div></div>
 <div class="card"><h3>Downloads</h3><div class="wide" style="margin-bottom:8px"><input id="link" placeholder="Paste a link to download on the PC" inputmode="url" autocomplete="off"><button class="go" id="dl">Get</button></div><div class="list" id="downloads"></div></div>
-<div class="card"><h3>Shelf · phone ⇄ PC</h3><label class="go" style="display:grid;place-items:center;width:100%;height:46px;border-radius:14px;margin-bottom:8px">⬆ Send photos or files to the PC<input type="file" id="up" multiple style="display:none"></label><div class="list" id="shelf"></div></div>
 </section>
 
 <section id="s-pad">
@@ -91,6 +94,11 @@ footer{text-align:center;color:#ffffff38;font-size:11px}
 <div class="row"><button class="small" data-k="alttab">Alt+Tab</button><button class="small" data-k="desktop">Desktop</button><button class="small" data-k="close">Close</button></div>
 </section>
 
+<section id="s-files">
+<div class="card"><h3>Send to the PC</h3><label class="drop" id="drop">⬆<b>Choose photos, videos or files</b><span>They land in the PC's Downloads › Phone, and on the notch's Shelf</span><input type="file" id="up" multiple style="display:none"></label><div class="bar" id="upbar" style="display:none"><i id="upfill"></i></div></div>
+<div class="card"><h3>From the PC</h3><div class="hint">Drop files on the notch's Shelf: they show up here to view or save.</div><div class="list" id="shelf"></div></div>
+</section>
+
 <section id="s-apps">
 <div class="list" id="apps"></div>
 <div class="wide"><input id="url" placeholder="Open a website on the PC" inputmode="url" autocomplete="off"><button class="go" id="open">Open</button></div>
@@ -98,7 +106,7 @@ footer{text-align:center;color:#ffffff38;font-size:11px}
 
 <section id="s-pc">
 <div class="card"><h3>Screen</h3><div class="row"><button class="small" data-a="lock">🔒 Lock</button><button class="small" data-a="screenoff">🌙 Screen off</button><button class="small" data-k="desktop">🖥 Desktop</button></div></div>
-<div class="card"><h3>Power</h3><div class="row"><button class="small warn" data-c="sleep">💤 Sleep</button><button class="small warn" data-c="restart">🔄 Restart</button><button class="small warn" data-c="shutdown">⏻ Shut down</button></div></div>
+<div class="card"><h3>Power</h3><div class="row"><button class="small warn" data-c="sleep">💤 Sleep</button><button class="small warn" data-c="restart">🔄 Restart</button><button class="small warn" data-c="shutdown">⏻ Shut down</button></div><div class="hint" style="margin:8px 2px 0">Tap twice to confirm. Restart and Shut down wait 10 s: <a href="#" id="abort" style="color:#64b5ff">cancel</a>.</div></div>
 </section>
 <footer>{foot}</footer></main><div id="toast"></div><script>
 const base=location.pathname.replace(/\/$/,"");
@@ -153,10 +161,14 @@ let tab="notch";
 document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>{
  tab=b.dataset.tab;document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
  document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id==="s-"+tab));
- if(tab==="apps")loadApps();if(tab==="notch")refresh();}));
+ if(tab==="apps")loadApps();if(tab==="notch"||tab==="files")refresh();}));
 document.querySelectorAll("[data-a]").forEach(b=>b.addEventListener("click",()=>{buzz();send(b.dataset.a).then(()=>setTimeout(refresh,300))}));
 document.querySelectorAll("[data-k]").forEach(b=>b.addEventListener("click",()=>{buzz();send("key","k="+b.dataset.k)}));
-document.querySelectorAll("[data-c]").forEach(b=>b.addEventListener("click",()=>{if(confirm(b.textContent.trim()+" the PC?")){send(b.dataset.c).then(ok=>toast(ok?"Done":"Not done"))}}));
+// Tap twice: the browser's own confirm() can be silenced for good, so the page asks itself.
+document.querySelectorAll("[data-c]").forEach(b=>{const label=b.textContent;let armed=0;b.addEventListener("click",()=>{buzz();
+ if(Date.now()-armed>3000){armed=Date.now();b.classList.add("arm");b.textContent="Tap again";setTimeout(()=>{if(armed&&Date.now()-armed>=2900){armed=0;b.classList.remove("arm");b.textContent=label}},3000);return}
+ armed=0;b.classList.remove("arm");b.textContent=label;send(b.dataset.c).then(ok=>toast(ok?(b.dataset.c==="sleep"?"Going to sleep":"In 10 s · tap cancel to stop"):"The PC did not answer"))})});
+document.getElementById("abort").addEventListener("click",e=>{e.preventDefault();buzz();send("abort").then(ok=>toast(ok?"Cancelled":"Nothing to cancel"))});
 const powers=["efficiency","balanced","performance"],plabel={efficiency:"🍃 Eco",balanced:"⚡ Balanced",performance:"🚀 Boost"};
 let power="balanced";
 document.getElementById("power").addEventListener("click",()=>{buzz();power=powers[(powers.indexOf(power)+1)%3];document.getElementById("power").textContent=plabel[power];send("power","m="+power)});
@@ -176,8 +188,9 @@ function copyHere(t){const a=document.createElement("textarea");a.value=t;a.setA
 // Files to the PC, one after another, with progress; streamed, never held whole.
 document.getElementById("up").addEventListener("change",async e=>{const files=[...e.target.files];e.target.value="";
  for(const [n,f] of files.entries()){await new Promise(res=>{const x=new XMLHttpRequest();const target=base+"/upload?name="+encodeURIComponent(f.name);x.open("POST",target);const h=signed("POST",target);for(const k in h)x.setRequestHeader(k,h[k]);
-  x.upload.onprogress=p=>{if(p.lengthComputable)toast(`Sending ${n+1}/${files.length}: ${Math.round(p.loaded/p.total*100)}%`)};
-  x.onload=()=>{toast(x.status===200?"On the PC's Shelf":"Not sent");res()};x.onerror=()=>{toast("Not sent");res()};x.send(f)})}
+  const bar=document.getElementById("upbar"),fill=document.getElementById("upfill");bar.style.display="block";
+  x.upload.onprogress=p=>{if(p.lengthComputable){const pc=Math.round(p.loaded/p.total*100);fill.style.width=pc+"%";toast(`Sending ${n+1}/${files.length}: ${pc}%`)}};
+  x.onload=()=>{bar.style.display="none";toast(x.status===200?"On the PC ✓":"Not sent");res()};x.onerror=()=>{toast("Not sent");res()};x.send(f)})}
  refresh()});
 const AGN={claude:"Claude Code",codex:"Codex",antigravity:"Antigravity"},AGS={ready:"Ready",working:"Working",waiting:"Needs you",question:"Asking you",done:"Done",failed:"Stopped"};
 const ago=ms=>{const m=Math.max(0,Math.round((Date.now()-ms)/60000));return m<1?"now":m<60?m+" min":Math.round(m/60)+" h"};
@@ -219,9 +232,27 @@ function render(s){renderAgents(s);const num=v=>/^\d+$/.test(String(v));s.notifi
   const a=document.createElement("a");a.href="#";a.setAttribute("download",x.name);a.innerHTML='<button>Save</button>';a.onclick=()=>{a.href=signedLink(base+"/shelf/"+x.id)};d.appendChild(a);sh.appendChild(d)});
 }
 function refresh(){if(!KEY){const o=document.getElementById("off");o.textContent="Scan the QR code from the PC again (Hub › Phone Deck): the link now carries a private key.";o.style.display="block";return}
- const target=base+"/state";fetch(target,{headers:signed("GET",target)}).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>render(openSealed(t))).catch(()=>{document.getElementById("off").style.display="block"})}
+ const target=base+"/state";fetch(target,{headers:signed("GET",target)}).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{misses=0;render(openSealed(t))}).catch(()=>{document.getElementById("off").style.display="block";if(++misses>=2)findPC()})}
+// ---- Found again after a restart: the router may give the PC a new address,
+// and this page's saved one stops answering. The page asks every address
+// of this network once; only the paired PC can answer the challenge (an HMAC
+// under the secret this phone holds), and only then does the page move over,
+// carrying the secret in the # part, which is never sent anywhere.
+let misses=0,looking=false,lastLook=0;
+async function findPC(){if(looking||!KEY||Date.now()-lastLook<60000)return;const m=location.hostname.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);if(!m)return;
+ looking=true;lastLook=Date.now();const off=document.getElementById("off");off.textContent="Looking for your PC on this Wi-Fi…";off.style.display="block";
+ const id=base.split("/").pop(),port=location.port||"80",net=m[1]+"."+m[2]+"."+m[3]+".";
+ const c=hex(crypto.getRandomValues(new Uint8Array(16)));
+ // The answer must name the very address asked: a relay from elsewhere fails.
+ const want=n=>hex(hmac(KEY,enc("HERE\n/d/"+id+"/here\n0\n"+c+"@"+net+n)));
+ const ask=n=>{const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),1800);return fetch(`http://${net}${n}:${port}/d/${id}/here?c=${c}`,{signal:ctl.signal,cache:"no-store"}).then(r=>r.ok&&Number(r.headers.get("content-length")||0)<=80?r.text():"").catch(()=>"").finally(()=>clearTimeout(t)).then(a=>a.trim()===want(n)?n:null)};
+ let found=null;const all=[...Array(254)].map((_,i)=>i+1).filter(n=>String(n)!==m[4]);
+ for(let i=0;i<all.length&&!found&&!document.hidden;i+=32){const hits=await Promise.all(all.slice(i,i+32).map(ask));found=hits.find(Boolean)||null}
+ looking=false;
+ if(found){off.textContent="Found your PC · reconnecting";location.replace(`http://${net}${found}:${port}/d/${id}#k=${KEYHEX}`)}
+ else off.textContent="PC not found: is it on, with Ultimate Notch open, on this Wi-Fi?"}
 // News only while this page is open in front, on the Notch panel (battery).
-refresh();setInterval(()=>{if(!document.hidden&&tab==="notch")refresh()},3000);
+refresh();setInterval(()=>{if(!document.hidden&&(tab==="notch"||tab==="files"))refresh()},3000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});
 let loaded=false;
 function loadApps(){if(loaded)return;loaded=true;fetch(base+"/apps",{headers:signed("GET",base+"/apps")}).then(r=>r.text()).then(openSealed).then(names=>{
