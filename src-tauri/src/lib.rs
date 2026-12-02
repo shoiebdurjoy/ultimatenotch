@@ -8,6 +8,7 @@ mod companion;
 mod controls;
 mod deck;
 mod deck_auth;
+mod desk;
 mod dock;
 mod downloads;
 mod drawer;
@@ -149,6 +150,7 @@ pub fn run() {
             game::start(app.handle());
             wallpaper::restore(app.handle());
             dock::restore(app.handle());
+            desk::sync(app.handle());
             downloads::start(app.handle());
             bridge::start();
             deck::start(app.handle());
@@ -268,6 +270,10 @@ pub fn run() {
             dock::dock_windows,
             dock::dock_focus,
             dock::dock_region,
+            desk::desk_glass,
+            desk::desk_moved,
+            desk::desk_covered,
+            launcher::launcher_recent,
             deck::deck_stop,
             drawer::drawer_close,
             game::game_stats,

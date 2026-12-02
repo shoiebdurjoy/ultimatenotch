@@ -69,6 +69,9 @@ pub fn changed(app: &AppHandle, previous: &Settings, now: &Settings) {
     if previous.peeks.mic != now.peeks.mic {
         crate::mic::apply_shortcut();
     }
+    if previous.widgets.desk != now.widgets.desk {
+        crate::desk::sync(app);
+    }
     if previous.shelf.keep != now.shelf.keep {
         shelf::persist(app);
     }

@@ -310,6 +310,9 @@ export const fr = {
     states: { queued: "En attente", running: "Téléchargement", paused: "En pause", done: "Terminé", failed: "Échec" },
   },
   hub: {
+    desk: "Widgets du bureau",
+    deskHint: "Glissez un widget où vous voulez sur le bureau ; il y reste.",
+    deskKinds: { clock: "Horloge", weather: "Météo", calendar: "Calendrier", stats: "Charge du PC", todos: "Rappels", media: "En lecture" },
     dockLooks: { black: "Dock : Noir", graphite: "Graphite", glass: "Verre" },
     browser: "Téléchargements du navigateur · comme IDM",
     browserOpen: "Ouvrir le dossier de l'extension",

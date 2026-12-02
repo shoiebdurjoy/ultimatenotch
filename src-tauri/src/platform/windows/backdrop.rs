@@ -206,3 +206,70 @@ pub fn hide_backdrop(slot: usize) {
         }
     });
 }
+
+/// Glass drawn inside a window of its own (a desktop widget), under its
+/// page: the composition target sits behind the window's content, so the
+/// blur needs no second window and keeps the widget's place in the stack.
+struct Inner {
+    _target: DesktopWindowTarget,
+    shape: CompositionRoundedRectangleGeometry,
+    visual: SpriteVisual,
+}
+
+thread_local! {
+    static INNER: RefCell<std::collections::HashMap<isize, Inner>> = RefCell::new(std::collections::HashMap::new());
+}
+
+/// Puts the glass under `owner`'s card: `x, y, width, height` in its
+/// physical client pixels. Made the first time it is asked for.
+pub fn place_inner_glass(owner: HWND, x: i32, y: i32, width: i32, height: i32, radius: i32) {
+    INNER.with(|cell| {
+        let mut map = cell.borrow_mut();
+        let key = owner.0 as isize;
+        if let std::collections::hash_map::Entry::Vacant(slot) = map.entry(key) {
+            let made = GLASS.with(|g| {
+                let mut glass = g.borrow_mut();
+                if glass.is_none() {
+                    *glass = Some(Glass { compositor: compositor().ok()?, layers: [None, None] });
+                }
+                let compositor = &glass.as_ref()?.compositor;
+                // SAFETY: a live window of this process; the target is kept
+                // with it and dropped when the widget goes.
+                unsafe {
+                    let on: i32 = 1;
+                    let _ = DwmSetWindowAttribute(owner, DWMWA_USE_HOSTBACKDROPBRUSH, (&raw const on).cast(), size_of::<i32>() as u32);
+                    let interop: ICompositorDesktopInterop = compositor.cast().ok()?;
+                    let target = interop.CreateDesktopWindowTarget(owner, false).ok()?;
+                    let visual = compositor.CreateSpriteVisual().ok()?;
+                    visual.SetBrush(&compositor.CreateHostBackdropBrush().ok()?).ok()?;
+                    let shape = compositor.CreateRoundedRectangleGeometry().ok()?;
+                    visual.SetClip(&compositor.CreateGeometricClipWithGeometry(&shape).ok()?).ok()?;
+                    target.SetRoot(&visual).ok()?;
+                    Some(Inner { _target: target, shape, visual })
+                }
+            });
+            match made {
+                Some(inner) => {
+                    slot.insert(inner);
+                }
+                None => {
+                    log::warn!("could not make a widget's glass");
+                    return;
+                }
+            }
+        }
+        let Some(inner) = map.get(&key) else { return };
+        let r = radius.clamp(0, height.min(width).max(0) / 2) as f32;
+        let _ = inner.visual.SetSize(Vector2 { X: (x + width).max(0) as f32, Y: (y + height).max(0) as f32 });
+        let _ = inner.shape.SetOffset(Vector2 { X: x as f32, Y: y as f32 });
+        let _ = inner.shape.SetSize(Vector2 { X: width.max(0) as f32, Y: height.max(0) as f32 });
+        let _ = inner.shape.SetCornerRadius(Vector2 { X: r, Y: r });
+    });
+}
+
+/// Drops a widget's glass (its window is closing).
+pub fn drop_inner_glass(owner: HWND) {
+    INNER.with(|cell| {
+        cell.borrow_mut().remove(&(owner.0 as isize));
+    });
+}

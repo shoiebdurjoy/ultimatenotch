@@ -199,8 +199,27 @@ pub fn launcher_launch(app: AppHandle, key: String) -> Result<(), String> {
         .cloned()
         .ok_or("unknown app")?;
     platform::launch_app(&id)?;
+    remember(&key);
     close(&app, false);
     Ok(())
+}
+
+/// Apps opened from Ultimate Notch, latest first (the Dock's Recent).
+static RECENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn remember(key: &str) {
+    let mut recent = RECENT.lock().unwrap_or_else(|e| e.into_inner());
+    recent.retain(|k| k != key);
+    recent.insert(0, key.to_owned());
+    recent.truncate(8);
+}
+
+/// The apps opened lately, latest first.
+#[tauri::command]
+pub async fn launcher_recent() -> Vec<LauncherApp> {
+    let keys = RECENT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let apps = APPS.lock().unwrap_or_else(|e| e.into_inner());
+    keys.iter().filter_map(|k| apps.items.iter().find(|a| &a.key == k).cloned()).collect()
 }
 
 /// Mirrors `FileResults` in `src/ipc/launcher.ts`.

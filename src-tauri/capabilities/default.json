@@ -5,7 +5,8 @@
   "windows": [
     "island",
     "settings",
-    "dock"
+    "dock",
+    "widget-*"
   ],
   "permissions": [
     "core:default",

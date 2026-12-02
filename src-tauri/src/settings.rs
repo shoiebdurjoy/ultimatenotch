@@ -63,6 +63,22 @@ pub struct Widgets {
     pub dock_apps: Vec<String>,
     /// The Dock's look, apart from the island's.
     pub dock_theme: DockTheme,
+    /// Widgets on the desktop, in liquid glass, where they were left.
+    pub desk: Vec<DeskWidget>,
+}
+
+/// One desktop widget: its kind and where it sits (physical pixels of
+/// the virtual screen; None: placed automatically the first time).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskWidget {
+    pub id: String,
+    /// clock, weather, calendar, stats, todos or media.
+    pub kind: String,
+    #[serde(default)]
+    pub x: Option<i32>,
+    #[serde(default)]
+    pub y: Option<i32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -90,6 +106,7 @@ impl Default for Widgets {
                 .map(String::from)
                 .to_vec(),
             dock_theme: DockTheme::Black,
+            desk: Vec::new(),
         }
     }
 }
@@ -771,6 +788,14 @@ pub fn settings_set(app: AppHandle, settings: Settings) -> Result<(), String> {
     Ok(())
 }
 
+/// Changes the settings in force from the backend, saved and sent to
+/// every window as a change from a page would be.
+pub fn update(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+    let mut next = get();
+    change(&mut next);
+    settings_set(app.clone(), next)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -858,3 +883,4 @@ mod tests {
         assert_eq!(json["media"]["lyricsOffsetMs"], 0);
     }
 }
+

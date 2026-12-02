@@ -3,12 +3,13 @@
  * that are open, each with a dot while it runs. A click brings an app
  * forward, or minimizes it when it is already in front; an app that is not
  * open bounces while it starts. Hovering an app lists its windows, as the
- * taskbar does. The open windows are read every 1.5 s, one cheap Windows call.
+ * taskbar does. After a divider, Recent: up to 3 apps used lately that
+ * are neither pinned nor open, as a Mac's Dock shows. The open windows are read every 1.5 s, one cheap Windows call.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
-import { getLauncherApps, launchApp, type LauncherApp } from "../ipc/launcher";
+import { getLauncherApps, getLauncherRecent, launchApp, type LauncherApp } from "../ipc/launcher";
 import { useSettings } from "../settings/store";
 import { useGlassShape } from "../island/glass";
 import "./dock.css";
@@ -48,6 +49,35 @@ export function pinned(apps: LauncherApp[], names: string[]): LauncherApp[] {
     if (hit && !out.includes(hit)) out.push(hit);
   }
   return out.slice(0, 10);
+}
+
+/** When each program was last seen open: the Dock's Recent, kept across restarts. */
+export type Seen = Record<string, number>;
+const SEEN_KEY = "dock.seen";
+
+function loadSeen(): Seen {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "{}");
+    return raw && typeof raw === "object" ? (raw as Seen) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Up to 3 apps used lately that are neither pinned nor open, latest first:
+ * those opened from the launcher, then those seen open before.
+ */
+export function recentApps(apps: LauncherApp[], launched: LauncherApp[], seen: Seen, pins: LauncherApp[], openExes: string[]): LauncherApp[] {
+  const out: LauncherApp[] = [];
+  const skip = (a: LauncherApp) => pins.some((p) => p.key === a.key) || openExes.some((exe) => sameApp(a.name, exe)) || out.some((o) => o.key === a.key);
+  const byTime = Object.entries(seen).sort((a, b) => b[1] - a[1]);
+  const candidates = [...launched, ...byTime.map(([exe]) => apps.find((a) => sameApp(a.name, exe))).filter((a): a is LauncherApp => !!a)];
+  for (const a of candidates) {
+    if (out.length >= 3) break;
+    if (!skip(a)) out.push(a);
+  }
+  return out;
 }
 
 function useClock(): string {
@@ -146,9 +176,30 @@ export function Dock() {
   const dockRef = useRef<HTMLDivElement>(null);
   const time = useClock();
 
+  const [launched, setLaunched] = useState<LauncherApp[]>([]);
+  const [seen, setSeen] = useState<Seen>(loadSeen);
   useEffect(() => {
     getLauncherApps().then(setApps).catch(() => {});
   }, []);
+  // Programs open now are remembered (time of last sighting), and the
+  // launcher's recent list read again, whenever the open windows change.
+  useEffect(() => {
+    getLauncherRecent().then(setLaunched).catch(() => {});
+    if (windows.length === 0) return;
+    setSeen((prev) => {
+      const next: Seen = { ...prev };
+      const now = Date.now();
+      for (const w of windows) if (w.exe) next[w.exe] = now;
+      // The 20 latest are enough.
+      const kept = Object.fromEntries(Object.entries(next).sort((a, b) => b[1] - a[1]).slice(0, 20));
+      try {
+        localStorage.setItem(SEEN_KEY, JSON.stringify(kept));
+      } catch {
+        /* storage blocked: Recent lives for the session */
+      }
+      return kept;
+    });
+  }, [windows]);
   // The dock draws its own frosted pill: no glass layer under it.
   useGlassShape(false, ".dock");
   useEffect(() => {
@@ -172,15 +223,16 @@ export function Dock() {
       t.windows.push(w);
       rest.set(w.app, t);
     }
-    return { pins: out, running: [...rest.values()].slice(0, 12) };
-  }, [apps, names, windows]);
+    const recent: Tile[] = recentApps(apps, launched, seen, pins, windows.map((w) => w.exe)).map((a) => ({ key: `recent:${a.key}`, name: a.name, icon: a.icon, pinned: a, windows: [] }));
+    return { pins: out, running: [...rest.values()].slice(0, 12), recent };
+  }, [apps, names, windows, launched, seen]);
 
   // A bounce ends when the app's window shows, or after 6 s.
   useEffect(() => {
     const keys = Object.keys(bouncing);
     if (keys.length === 0) return;
     const ended = keys.filter((k) => {
-      const tile = tiles.pins.find((t) => t.key === k);
+      const tile = [...tiles.pins, ...tiles.recent].find((t) => t.key === k);
       return (tile && tile.windows.length > 0) || Date.now() - bouncing[k] > 6000;
     });
     if (ended.length > 0) {
@@ -222,7 +274,7 @@ export function Dock() {
     };
   }, [hover]);
 
-  const hovered = hover ? [...tiles.pins, ...tiles.running].find((t) => t.key === hover.key) : undefined;
+  const hovered = hover ? [...tiles.pins, ...tiles.running, ...tiles.recent].find((t) => t.key === hover.key) : undefined;
   const onHover = (tile: Tile | null, node: HTMLElement | null) => {
     clearTimeout(hideTimer.current);
     if (tile && node) {
@@ -305,6 +357,14 @@ export function Dock() {
         {tiles.running.map((t) => (
           <Icon key={t.key} tile={t} bouncing={false} onOpen={open} onHover={onHover} />
         ))}
+        {tiles.recent.length > 0 && <span className="dock-sep" title="Recent" />}
+        <AnimatePresence initial={false}>
+          {tiles.recent.map((t) => (
+            <motion.div key={t.key} className="dock-recent" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={spring}>
+              <Icon tile={t} bouncing={t.key in bouncing} onOpen={open} onHover={onHover} />
+            </motion.div>
+          ))}
+        </AnimatePresence>
       </div>
       <span className="dock-sep" />
       <span className="dock-clock">{time}</span>

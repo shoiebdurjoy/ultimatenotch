@@ -9,6 +9,8 @@ export interface LauncherApp {
 }
 
 export const getLauncherApps = () => invoke<LauncherApp[]>("launcher_apps");
+/** Apps opened from Ultimate Notch lately, latest first. */
+export const getLauncherRecent = () => invoke<LauncherApp[]>("launcher_recent");
 /** The shortcut the launcher got ("Alt+Espace"), or null when none was free. */
 export const getLauncherShortcut = () => invoke<string | null>("launcher_shortcut");
 export const launchApp = (key: string) => invoke<void>("launcher_launch", { key });

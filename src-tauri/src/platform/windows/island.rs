@@ -224,6 +224,20 @@ pub fn place_dock_glass(window: &WebviewWindow, x: i32, y: i32, width: i32, heig
     }
 }
 
+/// The glass behind a desktop widget's card, inside its own window.
+pub fn place_desk_glass(window: &WebviewWindow, x: i32, y: i32, width: i32, height: i32, radius: i32) {
+    if let Some(widget) = hwnd(window) {
+        super::backdrop::place_inner_glass(widget, x, y, width, height, radius);
+    }
+}
+
+/// Lets a closing desktop widget's glass go.
+pub fn drop_desk_glass(window: &WebviewWindow) {
+    if let Some(widget) = hwnd(window) {
+        super::backdrop::drop_inner_glass(widget);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

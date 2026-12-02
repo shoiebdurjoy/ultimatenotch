@@ -360,3 +360,6 @@ pub fn set_rounded_region(_w: &tauri::WebviewWindow, _rects: &[(crate::island::g
 pub fn set_taskbar_visible(_visible: bool) -> bool {
     false
 }
+
+pub fn place_desk_glass(_w: &tauri::WebviewWindow, _x: i32, _y: i32, _width: i32, _height: i32, _radius: i32) {}
+pub fn drop_desk_glass(_w: &tauri::WebviewWindow) {}

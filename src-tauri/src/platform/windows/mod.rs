@@ -48,7 +48,7 @@ pub use display::{deck_type, set_taskbar_visible, open_start_menu, set_taskbar_a
 pub use file_drop::watch_file_drops;
 pub use island::reassert_topmost as raise_island;
 pub use island::{
-    pointer, prepare_island_window, set_island_click_through, make_layered, set_rounded_region, place_dock_glass, place_island_glass, set_island_glass, set_island_region, show_island_window,
+    pointer, prepare_island_window, set_island_click_through, make_layered, set_rounded_region, place_dock_glass, place_desk_glass, drop_desk_glass, place_island_glass, set_island_glass, set_island_region, show_island_window,
 };
 pub use language::system_prefers_french;
 pub use launcher::{

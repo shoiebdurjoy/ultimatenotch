@@ -23,6 +23,7 @@ export default defineConfig({
       input: {
         wallpaper: resolve(import.meta.dirname, "wallpaper.html"),
         dock: resolve(import.meta.dirname, "dock.html"),
+        widget: resolve(import.meta.dirname, "widget.html"),
         island: resolve(import.meta.dirname, "index.html"),
         settings: resolve(import.meta.dirname, "settings.html"),
       },

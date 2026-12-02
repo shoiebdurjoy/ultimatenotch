@@ -10,7 +10,7 @@ import { motion } from "motion/react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { updateSettings, useSettings } from "../../settings/store";
-import type { Settings } from "../../ipc/settings";
+import type { DeskKind, Settings } from "../../ipc/settings";
 import { findPlaces, setDock, setWallpaper, startDeck, stopDeck, type Place } from "../../ipc/widgets";
 import type { PhoneLink } from "../../ipc/shelf";
 import { orderTabs } from "../../island/tabs";
@@ -24,6 +24,8 @@ const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
 type W = Settings["widgets"];
 type G = Settings["general"];
+const DESK_KINDS: DeskKind[] = ["clock", "weather", "calendar", "stats", "todos", "media"];
+
 const setW = (patch: Partial<W>) => updateSettings((s) => ({ ...s, widgets: { ...s.widgets, ...patch } })).catch(ignore);
 const setG = (patch: Partial<G>) => updateSettings((s) => ({ ...s, general: { ...s.general, ...patch } })).catch(ignore);
 
@@ -371,6 +373,25 @@ export function HubView() {
           <Chip on={settings.peeks.mic} label={t.micKey} onClick={() => updateSettings((s) => ({ ...s, peeks: { ...s.peeks, mic: !s.peeks.mic } })).catch(ignore)} />
           <Chip on={w.obs.enabled} label={t.obs} title={t.obsHint} onClick={() => setW({ obs: { ...w.obs, enabled: !w.obs.enabled } })} />
         </div>
+      </Section>
+
+      <Section title={t.desk}>
+        <div className="hub-wrap">
+          {DESK_KINDS.map((kind) => {
+            const on = w.desk.some((d) => d.kind === kind);
+            return (
+              <Chip
+                key={kind}
+                on={on}
+                label={t.deskKinds[kind]}
+                onClick={() =>
+                  setW({ desk: on ? w.desk.filter((d) => d.kind !== kind) : [...w.desk, { id: `${kind}${Date.now().toString(36)}`, kind }] })
+                }
+              />
+            );
+          })}
+        </div>
+        <span className="hub-note">{t.deskHint}</span>
       </Section>
 
       <Section title={t.wallpaper}>

@@ -310,6 +310,9 @@ export const en: Messages = {
     states: { queued: "Waiting", running: "Downloading", paused: "Paused", done: "Done", failed: "Failed" },
   },
   hub: {
+    desk: "Desktop widgets",
+    deskHint: "Drag a widget anywhere on the desktop; it stays there.",
+    deskKinds: { clock: "Clock", weather: "Weather", calendar: "Calendar", stats: "PC load", todos: "Reminders", media: "Now Playing" },
     dockLooks: { black: "Dock: Black", graphite: "Graphite", glass: "Glass" },
     browser: "Browser downloads · like IDM",
     browserOpen: "Open extension folder",
