@@ -62,9 +62,15 @@ function Row({ item }: { item: DownloadItem }) {
   }, [arm]);
   const pct = item.size ? Math.min(100, (item.done / item.size) * 100) : item.state === "done" ? 100 : 0;
   const left = item.hls || !item.size ? 0 : item.size - item.done;
-  const time = item.state === "running" ? dl.eta(left, item.speed) : null;
+  // Below 1 KB/s a time left means nothing ("153980 h"): say why instead.
+  const stalled = item.state === "running" && item.speed < 1024;
+  const time = item.state === "running" && !stalled ? dl.eta(left, item.speed) : null;
   const status =
-    item.state === "running"
+    stalled && item.note
+      ? item.note
+      : stalled
+        ? t.connecting
+        : item.state === "running"
       ? [`${dl.bytes(item.speed)}/s`, time && `${time} ${t.left}`, `${item.connections}×`].filter(Boolean).join(" · ")
       : item.state === "failed"
         ? (item.error ?? t.states.failed)
@@ -75,7 +81,7 @@ function Row({ item }: { item: DownloadItem }) {
     fn().catch(ignore);
   };
   return (
-    <motion.div layout className={`dl-row dl-row--${item.state}`} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 20 }} transition={spring}>
+    <motion.div layout className={`dl-row dl-row--${item.state}${stalled ? " dl-row--stalled" : ""}`} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 20 }} transition={spring}>
       <div className="dl-top">
         <span className="dl-name" title={item.url}>
           {item.name}

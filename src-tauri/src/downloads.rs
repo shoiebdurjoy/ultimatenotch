@@ -51,6 +51,10 @@ const MAX_ROUNDS: u32 = 3;
 const SPACE_MARGIN: u64 = 64 * 1024 * 1024;
 pub const CONFIRM_EVENT: &str = "downloads://confirm";
 const CONFIG_FILE: &str = "downloads-config.json";
+/// Who downloads say they are when the browser did not hand its own agent
+/// over: an honest name. CDNs with bot protection (Hetzner, Cloudflare…)
+/// hang up on a "Chrome" agent that does not talk like Chrome.
+const DL_UA: &str = concat!("UltimateNotch/", env!("CARGO_PKG_VERSION"));
 pub(crate) const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +107,10 @@ pub struct Item {
     /// "Documents" or "General".
     #[serde(default = "general")]
     pub category: String,
+    /// Why a running download is slow right now ("the server is not
+    /// answering, retrying"), cleared when bytes flow again.
+    #[serde(default, skip_deserializing)]
+    pub note: Option<String>,
     #[serde(default)]
     segments: Vec<Segment>,
     /// Sent with every request: the browser's cookies, referrer and agent,
@@ -197,7 +205,7 @@ fn agent() -> ureq::Agent {
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
         .timeout_recv_body(Some(Duration::from_secs(60)))
-        .user_agent(UA)
+        .user_agent(DL_UA)
         .build()
         .into()
 }
@@ -601,7 +609,7 @@ fn resolve(url: &str, headers: &[(String, String)]) -> Result<(String, ureq::htt
         .timeout_recv_response(Some(Duration::from_secs(30)))
         .timeout_recv_body(Some(Duration::from_secs(60)))
         .max_redirects(0)
-        .user_agent(UA)
+        .user_agent(DL_UA)
         .build()
         .into();
     let mut current = url.to_owned();
@@ -738,6 +746,7 @@ fn fill(job: &Job, agent: &ureq::Agent, file: &File, url: &str, headers: &[(Stri
         let (got, result) = fetch_range(job, agent, file, url, headers, index);
         if got > 0 {
             tries = 0;
+            job.item().note = None;
             match result {
                 Err((e, false)) => return Err(e),
                 // Ended early with little gained: a breath before asking again.
@@ -751,6 +760,7 @@ fn fill(job: &Job, agent: &ureq::Agent, file: &File, url: &str, headers: &[(Stri
         if tries >= if soft { MAX_TRIES } else { MAX_HARD_TRIES } {
             return Err(error);
         }
+        job.item().note = Some(format!("server not answering, retrying… ({error})"));
         if !pause_for(job, backoff(tries)) {
             return Ok(());
         }
@@ -1166,6 +1176,7 @@ fn set_state(job: &Job, state: State, error: Option<String>) {
     item.state = state;
     item.error = error;
     item.speed = 0;
+    item.note = None;
 }
 
 /// Starts queued downloads while fewer than `MAX_ACTIVE` run.
@@ -1370,6 +1381,7 @@ pub fn add(url: String, connections: Option<u8>, name: Option<String>, headers: 
         page: false,
         added: now_ms(),
         category,
+        note: None,
         segments: Vec::new(),
         headers,
     };
@@ -1412,6 +1424,7 @@ pub fn add_page(url: String) -> Result<u64, String> {
         page: true,
         added: now_ms(),
         category: "Video".into(),
+        note: None,
         segments: Vec::new(),
         headers: Vec::new(),
     };
@@ -1660,7 +1673,7 @@ mod tests {
         let job = Job::new(Item {
             id: 1, url: url.into(), name: "10Mb.dat".into(), path: path.to_string_lossy().into_owned(),
             size: None, done: 0, speed: 0, connections: 8, state: State::Running, error: None,
-            hls: false, page: false, added: 0, category: general(), segments: Vec::new(), headers: Vec::new(),
+            hls: false, page: false, added: 0, category: general(), note: None, segments: Vec::new(), headers: Vec::new(),
         });
         let t = Instant::now();
         run_file(&job).unwrap();
@@ -1671,6 +1684,35 @@ mod tests {
         assert_eq!(got.len(), single.len());
         assert!(got == single, "bytes differ");
         eprintln!("8 connections: {} MB in {:.2}s, {} ranges", got.len() / 1_000_000, took.as_secs_f64(), job.item().segments.len());
+    }
+
+    /// Probes a real link: `UN_PROBE=<url> cargo test -- --ignored probe_live`.
+    #[test]
+    #[ignore]
+    fn probe_live() {
+        let url = std::env::var("UN_PROBE").unwrap_or_else(|_| "https://fsn1-speed.hetzner.com/10GB.bin".into());
+        let t = Instant::now();
+        let got = probe_final(&url, &[]);
+        eprintln!("{:?} in {:.1}s", got, t.elapsed().as_secs_f64());
+        assert!(got.is_ok_and(|(_, size, ranged, _)| size.is_some() && ranged));
+    }
+
+    /// A big real download: `UN_BIG=<url> cargo test -- --ignored big_live`.
+    #[test]
+    #[ignore]
+    fn big_live() {
+        let url = std::env::var("UN_BIG").unwrap_or_else(|_| "https://fsn1-speed.hetzner.com/1GB.bin".into());
+        let dir = std::env::temp_dir().join("un-dl-big");
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("big.bin");
+        let job = test_job(&url, &path);
+        let t = Instant::now();
+        run_file(&job).unwrap();
+        let secs = t.elapsed().as_secs_f64();
+        let len = std::fs::metadata(&path).unwrap().len();
+        assert_eq!(Some(len), job.item().size);
+        eprintln!("{} MB in {secs:.1}s = {:.1} MB/s over {} ranges", len / 1_048_576, len as f64 / 1_048_576.0 / secs, job.item().segments.len());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1845,7 +1887,7 @@ mod tests {
         Job::new(Item {
             id: 7, url: url.into(), name: "file.bin".into(), path: path.to_string_lossy().into_owned(),
             size: None, done: 0, speed: 0, connections: 8, state: State::Running, error: None,
-            hls: false, page: false, added: 0, category: general(), segments: Vec::new(), headers: Vec::new(),
+            hls: false, page: false, added: 0, category: general(), note: None, segments: Vec::new(), headers: Vec::new(),
         })
     }
 

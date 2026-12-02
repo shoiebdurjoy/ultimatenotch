@@ -43,7 +43,8 @@ Ordered by value to the user (reliability first, then speed, then delight).
 7. **Auto-extract and tidy.** Unpack archives when done (7-Zip), delete the archive on success if asked, open the folder.
 8. **Duplicate guard.** Spot the same file already on disk (name + size, then hash) before downloading it again.
 9. **Bandwidth fairness.** Downloads yield to calls, streams and games automatically (per-process traffic is visible to the app).
-10. **Cloud-drive aware.** Google Drive, Dropbox, OneDrive and MEGA links turned into direct links, large-file warnings handled, folder links downloaded whole.
+10. **Every network link at once.** With Ethernet and Wi-Fi both connected, bind some connections to each adapter so one download adds both speeds together (IDM uses one route).
+11. **Cloud-drive aware.** Google Drive, Dropbox, OneDrive and MEGA links turned into direct links, large-file warnings handled, folder links downloaded whole.
 
 ## 3. Next steps
 

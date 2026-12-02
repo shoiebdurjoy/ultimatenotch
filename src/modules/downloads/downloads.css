@@ -383,3 +383,7 @@
   color: #ff6961;
   font-size: 11px;
 }
+
+.dl-row--stalled .dl-status {
+  color: #ffd60a;
+}

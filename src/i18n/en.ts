@@ -301,6 +301,7 @@ export const en: Messages = {
     found: (n: number) => `${n} found · click to download`,
     kinds: { video: "Video", audio: "Audio", stream: "Stream" },
     empty: "Paste a link above. Files download over many connections at once; pages are searched for video and audio. They land in the folder you choose (⚙).",
+    connecting: "Connecting…",
     left: "left",
     parts: "parts",
     pause: "Pause",

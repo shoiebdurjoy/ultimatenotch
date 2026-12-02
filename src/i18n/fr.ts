@@ -301,6 +301,7 @@ export const fr = {
     found: (n: number) => `${n} trouvé(s) · clique pour télécharger`,
     kinds: { video: "Vidéo", audio: "Son", stream: "Flux" },
     empty: "Colle un lien ci-dessus. Les fichiers se téléchargent par plusieurs connexions à la fois ; les pages sont fouillées pour leurs vidéos et sons. Ils arrivent dans le dossier de ton choix (⚙).",
+    connecting: "Connexion…",
     left: "restant",
     parts: "parties",
     pause: "Pause",

@@ -20,6 +20,8 @@ export interface DownloadItem {
   added: number;
   /** "Compressed", "Video", "Music", "Programs", "Documents" or "General". */
   category: string;
+  /** Why a running download is slow right now, if known. */
+  note?: string | null;
 }
 
 /** Mirrors `Config` in `src-tauri/src/downloads.rs`. */
