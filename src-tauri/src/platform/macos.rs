@@ -354,3 +354,5 @@ pub fn make_layered(_window: &tauri::WebviewWindow) {}
 pub fn window_icon_png(_id: isize, _size: u32) -> Option<Vec<u8>> {
     None
 }
+
+pub fn set_rounded_region(_w: &tauri::WebviewWindow, _rects: &[(crate::island::geometry::PhysRect, i32)]) {}

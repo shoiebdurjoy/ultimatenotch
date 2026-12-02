@@ -1,0 +1,164 @@
+<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ultimate Notch">
+<meta name="robots" content="noindex"><title>Ultimate Notch</title><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:#fff;font:15px -apple-system,system-ui,sans-serif;overscroll-behavior:none}
+main{display:flex;flex-direction:column;gap:10px;height:100%;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
+nav{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;padding:4px;border-radius:16px;background:#141416}
+nav button{height:36px;font-size:13px;font-weight:600;background:none;color:#ffffff88;border-radius:12px}
+nav button.on{background:#2a2a2e;color:#fff}
+section{display:none;flex:1;flex-direction:column;gap:10px;min-height:0;overflow:auto}
+section.on{display:flex}
+#pad{flex:1;min-height:240px;border-radius:26px;background:radial-gradient(120% 90% at 50% 0%,#1d1d22,#0c0c0f);box-shadow:inset 0 0 0 1px #ffffff14;touch-action:none;display:grid;place-items:center;color:#ffffff50;font-size:13px;text-align:center;padding:24px;user-select:none;-webkit-user-select:none}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.row4{grid-template-columns:repeat(4,1fr)}
+button{height:52px;border:0;border-radius:16px;background:#1c1c1f;color:#fff;font:inherit;font-size:16px;touch-action:manipulation;transition:transform .12s,background .12s;user-select:none;-webkit-user-select:none}
+button:active{transform:scale(.95);background:#2c2c30}
+button.warn{background:#3a1416}
+.small{font-size:13px;font-weight:600}
+.wide{display:flex;gap:8px}
+input{flex:1;min-width:0;height:50px;padding:0 14px;border:0;border-radius:16px;background:#1c1c1f;color:#fff;font:inherit;font-size:16px;outline:none}
+.go{width:86px;background:#0a84ff;font-weight:700;font-size:14px}
+.card{padding:14px;border-radius:20px;background:#141416}
+.card h3{margin:0 0 10px;color:#ffffff70;font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase}
+.media b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.media span{color:#ffffff80;font-size:13px}
+.slider{display:flex;align-items:center;gap:10px;margin:8px 0}
+.slider label{width:28px;font-size:18px}
+input[type=range]{height:34px;padding:0;background:none;-webkit-appearance:none;appearance:none}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:#2c2c30}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-9px;border-radius:50%;background:#fff}
+.list{display:flex;flex-direction:column;gap:6px}
+.item{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:14px;background:#1c1c1f;font-size:14px}
+.item .t{flex:1;min-width:0}
+.item .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .t span{color:#ffffff80;font-size:12px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item button{height:34px;padding:0 12px;font-size:12px;border-radius:10px}
+.bar{height:4px;border-radius:2px;background:#2c2c30;margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:#0a84ff}
+.empty{color:#ffffff50;font-size:13px;text-align:center;padding:8px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.stats b{display:block;font-size:22px}
+.stats span{color:#ffffff70;font-size:11px}
+#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 70px);transform:translateX(-50%);padding:10px 16px;border-radius:14px;background:#2c2c30;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+#toast.on{opacity:1}
+#off{display:none;padding:10px;border-radius:12px;background:#3a2a10;color:#ffcf70;font-size:13px;text-align:center}
+footer{text-align:center;color:#ffffff38;font-size:11px}
+</style></head><body><main>
+<div id="off">PC not reachable: is it on, and this phone on the same Wi-Fi?</div>
+<nav><button class="on" data-tab="notch">Notch</button><button data-tab="pad">Pad</button><button data-tab="keys">Keys</button><button data-tab="apps">Apps</button><button data-tab="pc">PC</button></nav>
+
+<section id="s-notch" class="on">
+<div class="card"><h3>Now playing</h3>
+<div class="media"><b id="mtitle">Nothing playing</b><span id="martist"></span></div>
+<div class="row" style="margin-top:10px"><button data-a="prev">⏮</button><button data-a="play">⏯</button><button data-a="next">⏭</button></div></div>
+<div class="card"><h3>Controls</h3>
+<div class="slider"><label>🔊</label><input type="range" id="vol" min="0" max="100"></div>
+<div class="slider" id="brow"><label>☀️</label><input type="range" id="bright" min="0" max="100"></div>
+<div class="row"><button class="small" id="mic" data-a="mic">🎙 Mic</button><button class="small" data-a="mute">🔇 Sound</button><button class="small" id="power">⚡ Balanced</button></div></div>
+<div class="card"><h3>PC</h3><div class="stats"><div><b id="cpu">–</b><span>CPU %</span></div><div><b id="ram">–</b><span>RAM %</span></div><div><b id="gpu">–</b><span>GPU %</span></div></div></div>
+<div class="card"><h3>Notifications</h3><div class="list" id="notifs"></div></div>
+<div class="card"><h3>Downloads</h3><div class="wide" style="margin-bottom:8px"><input id="link" placeholder="Paste a link to download on the PC" inputmode="url" autocomplete="off"><button class="go" id="dl">Get</button></div><div class="list" id="downloads"></div></div>
+<div class="card"><h3>Clipboard</h3><div class="wide" style="margin-bottom:8px"><input id="clipin" placeholder="Text to put on the PC's clipboard" autocomplete="off"><button class="go" id="clipsend">Copy</button></div><div class="list" id="clips"></div></div>
+</section>
+
+<section id="s-pad">
+<div id="pad">{hint}</div>
+<div class="row"><button data-a="prev">⏮</button><button data-a="play">⏯</button><button data-a="next">⏭</button></div>
+<div class="row"><button data-a="voldown">🔉</button><button data-a="mute">🔇</button><button data-a="volup">🔊</button></div>
+</section>
+
+<section id="s-keys">
+<div class="wide"><input id="text" placeholder="Type, then Send" autocomplete="off" autocorrect="off"><button class="go" id="send">Send</button></div>
+<div class="row row4"><button class="small" data-k="esc">Esc</button><button class="small" data-k="tab">Tab</button><button class="small" data-k="backspace">⌫</button><button class="small" data-k="enter">Enter</button></div>
+<div class="row"><button class="small" data-k="space">Space</button><button data-k="up">↑</button><button class="small" data-k="full">F11</button></div>
+<div class="row"><button data-k="left">←</button><button data-k="down">↓</button><button data-k="right">→</button></div>
+<div class="row row4"><button class="small" data-k="copy">Copy</button><button class="small" data-k="paste">Paste</button><button class="small" data-k="undo">Undo</button><button class="small" data-k="all">All</button></div>
+<div class="row"><button class="small" data-k="alttab">Alt+Tab</button><button class="small" data-k="desktop">Desktop</button><button class="small" data-k="close">Close</button></div>
+</section>
+
+<section id="s-apps">
+<div class="list" id="apps"></div>
+<div class="wide"><input id="url" placeholder="Open a website on the PC" inputmode="url" autocomplete="off"><button class="go" id="open">Open</button></div>
+</section>
+
+<section id="s-pc">
+<div class="card"><h3>Screen</h3><div class="row"><button class="small" data-a="lock">🔒 Lock</button><button class="small" data-a="screenoff">🌙 Screen off</button><button class="small" data-k="desktop">🖥 Desktop</button></div></div>
+<div class="card"><h3>Power</h3><div class="row"><button class="small warn" data-c="sleep">💤 Sleep</button><button class="small warn" data-c="restart">🔄 Restart</button><button class="small warn" data-c="shutdown">⏻ Shut down</button></div></div>
+</section>
+<footer>{foot}</footer></main><div id="toast"></div><script>
+const base=location.pathname.replace(/\/$/,"");
+const NAME_HOST="{namehost}";
+const send=(a,q="")=>fetch(base+"/"+a+(q?"?"+q:""),{method:"POST",keepalive:true}).then(r=>{if(r.status===414)toast("Too long: send it in parts");return r.ok}).catch(()=>false);
+const toast=(t)=>{const e=document.getElementById("toast");e.textContent=t;e.classList.add("on");setTimeout(()=>e.classList.remove("on"),1500)};
+const buzz=()=>navigator.vibrate&&navigator.vibrate(8);
+const esc=(s)=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+// Opened by IP: move to the PC's name, which survives a new IP from the router.
+if(/^\d+\.\d+\.\d+\.\d+$/.test(location.hostname)&&NAME_HOST){
+ // A probe on a path without the link's token: nothing secret leaves if
+ // some other device answers that name. Any answer means the name works.
+ fetch("http://"+NAME_HOST+"/d/probe",{mode:"no-cors",signal:AbortSignal.timeout(1500)}).then(()=>location.replace("http://"+NAME_HOST+base)).catch(()=>{});
+}
+let tab="notch";
+document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>{
+ tab=b.dataset.tab;document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
+ document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id==="s-"+tab));
+ if(tab==="apps")loadApps();if(tab==="notch")refresh();}));
+document.querySelectorAll("[data-a]").forEach(b=>b.addEventListener("click",()=>{buzz();send(b.dataset.a).then(()=>setTimeout(refresh,300))}));
+document.querySelectorAll("[data-k]").forEach(b=>b.addEventListener("click",()=>{buzz();send("key","k="+b.dataset.k)}));
+document.querySelectorAll("[data-c]").forEach(b=>b.addEventListener("click",()=>{if(confirm(b.textContent.trim()+" the PC?")){send(b.dataset.c).then(ok=>toast(ok?"Done":"Not done"))}}));
+const powers=["efficiency","balanced","performance"],plabel={efficiency:"🍃 Eco",balanced:"⚡ Balanced",performance:"🚀 Boost"};
+let power="balanced";
+document.getElementById("power").addEventListener("click",()=>{buzz();power=powers[(powers.indexOf(power)+1)%3];document.getElementById("power").textContent=plabel[power];send("power","m="+power)});
+let sliding=false;
+const slider=(id,act)=>{const el=document.getElementById(id);let timer;el.addEventListener("input",()=>{sliding=true;clearTimeout(timer);timer=setTimeout(()=>{send(act,"l="+el.value);sliding=false},120)})};
+slider("vol","vol");slider("bright","bright");
+const text=document.getElementById("text");
+const sendText=()=>{if(!text.value)return;send("type","t="+encodeURIComponent(text.value)).then(ok=>toast(ok?"Sent":"Not sent"));text.value=""};
+document.getElementById("send").addEventListener("click",sendText);
+text.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();sendText()}});
+const field=(id,btn,act,key,msg)=>{const el=document.getElementById(id);const go=()=>{const v=el.value.trim();if(!v)return;send(act,key+"="+encodeURIComponent(v)).then(ok=>{toast(ok?msg:"Not sent");setTimeout(refresh,500)});el.value=""};document.getElementById(btn).addEventListener("click",go);el.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();go()}})};
+field("link","dl","download","u","Downloading on the PC");field("clipin","clipsend","clip","t","On the PC's clipboard");field("url","open","openurl","u","Opened on the PC");
+const size=(n)=>n>1073741824?(n/1073741824).toFixed(1)+" GB":n>1048576?(n/1048576).toFixed(1)+" MB":Math.round((n||0)/1024)+" KB";
+function render(s){
+ document.getElementById("off").style.display="none";
+ const m=s.media;document.getElementById("mtitle").textContent=m?m.title||"Playing":"Nothing playing";document.getElementById("martist").textContent=m?(m.artist||""):"";
+ if(!sliding){if(s.volume!=null)document.getElementById("vol").value=s.volume;if(s.brightness!=null)document.getElementById("bright").value=s.brightness}
+ document.getElementById("brow").style.display=s.brightness==null?"none":"flex";
+ document.getElementById("mic").classList.toggle("warn",s.micMuted===true);document.getElementById("mic").textContent=s.micMuted?"🎙 Mic off":"🎙 Mic";
+ if(s.power){power=s.power;document.getElementById("power").textContent=plabel[power]}
+ document.getElementById("cpu").textContent=s.cpu??"–";document.getElementById("ram").textContent=s.ram??"–";document.getElementById("gpu").textContent=s.gpu??"–";
+ const n=document.getElementById("notifs");n.innerHTML=s.notifications.length?"":'<div class="empty">No notifications</div>';
+ s.notifications.forEach(x=>{const d=document.createElement("div");d.className="item";d.innerHTML=`<div class="t"><b>${esc(x.app)} · ${esc(x.title)}</b><span>${esc(x.body)}</span></div><button>Open</button><button>✕</button>`;
+  const [o,c]=d.querySelectorAll("button");o.onclick=()=>send("notif-open","i="+x.id).then(()=>setTimeout(refresh,300));c.onclick=()=>send("notif-dismiss","i="+x.id).then(()=>setTimeout(refresh,300));n.appendChild(d)});
+ const dl=document.getElementById("downloads");dl.innerHTML=s.downloads.length?"":'<div class="empty">No downloads</div>';
+ s.downloads.forEach(x=>{const pct=x.size?Math.min(100,x.done/x.size*100):0;const d=document.createElement("div");d.className="item";
+  const info=x.state==="running"?size(x.speed)+"/s":x.state;d.innerHTML=`<div class="t"><b>${esc(x.name)}</b><span>${esc(info)}</span><div class="bar"><i style="width:${pct}%"></i></div></div>`;
+  if(x.state==="running"||x.state==="queued"){const b=document.createElement("button");b.textContent="⏸";b.onclick=()=>send("dl-pause","i="+x.id).then(refresh);d.appendChild(b)}
+  if(x.state==="paused"||x.state==="failed"){const b=document.createElement("button");b.textContent="▶";b.onclick=()=>send("dl-resume","i="+x.id).then(refresh);d.appendChild(b)}
+  dl.appendChild(d)});
+ const cl=document.getElementById("clips");cl.innerHTML=s.clips.length?"":'<div class="empty">Nothing copied on the PC yet</div>';
+ s.clips.forEach(x=>{const d=document.createElement("div");d.className="item";d.innerHTML=`<div class="t"><b>${esc(x.preview)}</b></div><button>Copy here</button>`;
+  d.querySelector("button").onclick=()=>{navigator.clipboard?.writeText(x.preview).then(()=>toast("Copied on the phone")).catch(()=>toast("Long-press the text to copy"))};cl.appendChild(d)});
+}
+function refresh(){fetch(base+"/state").then(r=>{if(!r.ok)throw 0;return r.json()}).then(render).catch(()=>{document.getElementById("off").style.display="block"})}
+// News only while this page is open in front, on the Notch panel (battery).
+refresh();setInterval(()=>{if(!document.hidden&&tab==="notch")refresh()},3000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});
+let loaded=false;
+function loadApps(){if(loaded)return;loaded=true;fetch(base+"/apps").then(r=>r.json()).then(names=>{
+ const box=document.getElementById("apps");box.innerHTML="";
+ if(!names.length){box.innerHTML='<div class="empty">Add apps to the Dock in the Hub</div>';return}
+ names.forEach((n,i)=>{const b=document.createElement("button");b.className="small";b.textContent=n;b.addEventListener("click",()=>{buzz();send("launch","i="+i).then(ok=>toast(ok?"Opening "+n:"Could not open"))});box.appendChild(b)})}).catch(()=>{loaded=false})}
+const pad=document.getElementById("pad");
+let dx=0,dy=0,sy=0,last=null,start=0,moved=0,fingers=0;const SPEED=1.6;
+// Sends only while a finger is on the pad: no timer otherwise (battery).
+let loop=null;
+const flush=()=>{if(dx||dy){send("move","x="+Math.round(dx)+"&y="+Math.round(dy));dx=dy=0}if(sy){send("scroll","y="+Math.round(sy));sy=0}};
+pad.addEventListener("touchstart",e=>{e.preventDefault();if(!loop)loop=setInterval(flush,33);fingers=Math.max(fingers,e.touches.length);const t=e.touches[0];last={x:t.clientX,y:t.clientY};if(e.touches.length===1){start=Date.now();moved=0}},{passive:false});
+pad.addEventListener("touchmove",e=>{e.preventDefault();const t=e.touches[0];if(!last)return;const mx=t.clientX-last.x,my=t.clientY-last.y;last={x:t.clientX,y:t.clientY};moved+=Math.abs(mx)+Math.abs(my);
+ if(e.touches.length>=2){sy+=-my*2}else{const a=1+Math.min(Math.hypot(mx,my)/12,2);dx+=mx*SPEED*a;dy+=my*SPEED*a}},{passive:false});
+pad.addEventListener("touchend",e=>{e.preventDefault();if(e.touches.length)return;flush();clearInterval(loop);loop=null;if(Date.now()-start<220&&moved<10){buzz();send(fingers>=2?"right":"click")}last=null;fingers=0},{passive:false});
+</script></body></html>

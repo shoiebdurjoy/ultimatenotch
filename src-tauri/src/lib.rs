@@ -150,6 +150,7 @@ pub fn run() {
             dock::restore(app.handle());
             downloads::start(app.handle());
             bridge::start();
+            deck::start(app.handle());
             island::start_shortcut(app.handle());
             files::start();
             apply::at_start(app.handle());

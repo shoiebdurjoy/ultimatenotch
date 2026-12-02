@@ -179,6 +179,26 @@ pub fn set_island_glass(window: &WebviewWindow, on: bool) {
     }
 }
 
+/// A region of rounded rectangles: their corners are cut from the first
+/// frame, before the page has painted (the dock's pill and window list).
+pub fn set_rounded_region(window: &WebviewWindow, rects: &[(PhysRect, i32)]) {
+    use windows::Win32::Graphics::Gdi::CreateRoundRectRgn;
+    let Some(hwnd) = hwnd(window) else { return };
+    // SAFETY: regions created here; the system owns the final one.
+    unsafe {
+        let region = CreateRectRgn(0, 0, 0, 0);
+        for (r, radius) in rects {
+            let d = radius * 2;
+            let part = CreateRoundRectRgn(r.x, r.y, r.x + r.width + 1, r.y + r.height + 1, d, d);
+            CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
+            let _ = DeleteObject(part.into());
+        }
+        if SetWindowRgn(hwnd, Some(region), true) == 0 {
+            let _ = DeleteObject(region.into());
+        }
+    }
+}
+
 /// Makes a window layered, so a region keeps its transparent pixels clear
 /// (the dock: only its pill takes clicks).
 pub fn make_layered(window: &WebviewWindow) {

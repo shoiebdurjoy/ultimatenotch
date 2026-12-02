@@ -139,13 +139,13 @@ pub fn dock_focus(id: i64) -> Result<(), String> {
 /// Only the pill takes clicks, and the window list above it while open:
 /// rectangles in CSS pixels of the dock's window.
 #[tauri::command]
-pub fn dock_region(window: tauri::WebviewWindow, rects: Vec<[f64; 4]>) {
+pub fn dock_region(window: tauri::WebviewWindow, rects: Vec<[f64; 5]>) {
     let scale = window.scale_factor().unwrap_or(1.0);
     let px = |v: f64| (v * scale).round() as i32;
     let rects: Vec<_> = rects
         .iter()
         .take(4)
-        .map(|[x, y, w, h]| crate::island::geometry::PhysRect { x: px(*x), y: px(*y), width: px(*w), height: px(*h) })
+        .map(|[x, y, w, h, r]| (crate::island::geometry::PhysRect { x: px(*x), y: px(*y), width: px(*w), height: px(*h) }, px(*r)))
         .collect();
-    crate::platform::set_island_region(&window, &rects);
+    crate::platform::set_rounded_region(&window, &rects);
 }

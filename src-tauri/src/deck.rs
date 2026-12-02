@@ -1,8 +1,9 @@
-//! The phone Deck: any phone (iPhone Safari, Android Chrome) becomes a
-//! trackpad, a music remote and a volume knob for the PC. A page on the
-//! local network, reached by a QR code: no app, no account. Off until the
-//! user shows the code; the link works for a few hours, only with its
-//! random token, and only on the same Wi-Fi.
+//! The phone Deck: any phone (iPhone Safari, Android Chrome) controls the
+//! PC and Ultimate Notch: the notch's tools, a trackpad, keys, apps, power.
+//! A page on the local network, reached by a QR code: no app, no account.
+//! Scanned once, the link keeps working (after restarts too) until the user
+//! unlinks it; only with its random token, and only on the same Wi-Fi.
+//! The page asks for news only while it is open on the phone.
 //!
 //! The page batches finger moves (about 30 a second) into small requests,
 //! so the Wi-Fi is never flooded; each one becomes a single SendInput.
@@ -12,13 +13,40 @@ use std::time::{Duration, Instant};
 
 use crate::share::{self, PhoneLink};
 
-const LIFETIME: Duration = Duration::from_secs(8 * 60 * 60);
+/// Shown to the settings as the link's lifetime: it does not expire.
+const LIFETIME: Duration = Duration::from_secs(10 * 365 * 24 * 60 * 60);
 /// A single request never moves the pointer further than this.
 const MAX_STEP: i32 = 400;
 
 struct Link {
     token: String,
-    until: Instant,
+}
+
+static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+/// Where the link's token is kept, so it survives restarts.
+fn token_file() -> Option<std::path::PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("Ultimate Notch").join("deck-token"))
+}
+
+/// At start: a phone linked before keeps working.
+pub fn start(app: &tauri::AppHandle) {
+    let _ = APP.set(app.clone());
+    let saved = token_file().and_then(|f| std::fs::read_to_string(f).ok()).map(|t| t.trim().to_owned());
+    if let Some(token) = saved.filter(|t| t.len() == 32 && t.bytes().all(|b| b.is_ascii_hexdigit())) {
+        *link() = Some(Link { token });
+        share::start_server();
+    }
+}
+
+/// The PC's network name, which phones resolve on their own (mDNS): the
+/// link then survives the router giving the PC a new address.
+fn name_host(port: u16) -> String {
+    std::env::var("COMPUTERNAME")
+        .ok()
+        .filter(|n| n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        .map(|n| format!("{}.local:{port}", n.to_ascii_lowercase()))
+        .unwrap_or_default()
 }
 
 static LINK: LazyLock<Mutex<Option<Link>>> = LazyLock::new(Mutex::default);
@@ -123,14 +151,26 @@ fn deck_apps() -> Vec<crate::launcher::LaunchApp> {
 #[tauri::command]
 pub fn deck_start() -> Result<PhoneLink, String> {
     let (ip, port) = share::server_address()?;
-    let token = share::new_token().map_err(|e| e.to_string())?;
+    // The same link every time: a phone that scanned it once stays linked.
+    let token = {
+        let mut linked = link();
+        match linked.as_ref() {
+            Some(l) => l.token.clone(),
+            None => {
+                let token = share::new_token().map_err(|e| e.to_string())?;
+                let file = token_file().ok_or("no app folder")?;
+                if let Some(dir) = file.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                }
+                std::fs::write(&file, &token).map_err(|e| format!("could not save the phone link: {e}"))?;
+                *linked = Some(Link { token: token.clone() });
+                log::info!("deck: a phone link was made");
+                token
+            }
+        }
+    };
     let url = format!("http://{ip}:{port}/d/{token}");
     let (qr_size, qr_path) = share::qr_code(&url)?;
-    *link() = Some(Link {
-        token: token.clone(),
-        until: Instant::now() + LIFETIME,
-    });
-    log::info!("deck: a phone link was made");
     Ok(PhoneLink {
         token,
         url,
@@ -140,9 +180,164 @@ pub fn deck_start() -> Result<PhoneLink, String> {
     })
 }
 
+/// Unlinks every phone: the link stops working; a new code makes a new one.
 #[tauri::command]
 pub fn deck_stop() {
     *link() = None;
+    if let Some(file) = token_file() {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+/// CPU, memory and GPU load from the last sample: each `/state` costs a
+/// subtraction, not a new GPU query or a sleep.
+fn cheap_load() -> crate::game::GameStats {
+    struct Sample {
+        cpu: Option<(u64, u64)>,
+        gpu: Option<crate::companion::pcwatch::GpuReader>,
+    }
+    static LAST: Mutex<Option<Sample>> = Mutex::new(None);
+    let mut guard = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let sample = guard.get_or_insert_with(|| Sample { cpu: None, gpu: crate::companion::gpu_reader() });
+    let now = crate::platform::cpu_times();
+    let cpu = sample.cpu.zip(now).and_then(|(b, n)| crate::game::cpu_percent(b, n));
+    sample.cpu = now;
+    crate::game::GameStats {
+        cpu,
+        gpu: sample.gpu.as_mut().and_then(|g| g.read()).map(|p| p.min(100) as u8),
+        ram: crate::platform::memory_load().map(|p| p.min(100) as u8),
+        gpu_temp: None,
+        vram: None,
+    }
+}
+
+/// The monitor's brightness, read over DDC/CI at most every 15 s (slow,
+/// and some monitors flicker when asked often); `fresh` after a change.
+fn cached_brightness(fresh: bool) -> Option<u8> {
+    static CACHE: Mutex<Option<(Instant, Option<u8>)>> = Mutex::new(None);
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    match *cache {
+        Some((at, value)) if !fresh && at.elapsed() < Duration::from_secs(15) => value,
+        _ => {
+            let value = crate::platform::brightness();
+            *cache = Some((Instant::now(), value));
+            value
+        }
+    }
+}
+
+/// A web link that is safe to hand to Windows: http(s), no spaces, quotes
+/// or control characters, and parsed as a real URL.
+pub fn safe_web_link(link: &str) -> Option<String> {
+    if link.len() > 2048 || link.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"') {
+        return None;
+    }
+    let url = tauri::Url::parse(link).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| url.to_string())
+}
+
+/// Everything the phone's Notch panel shows, read now.
+fn state() -> serde_json::Value {
+    let controls = crate::platform::read_controls();
+    let notifications: Vec<_> = crate::notifications::notifications_items().into_iter().filter(|n| !n.gone).take(8).collect();
+    let downloads: Vec<_> = crate::downloads::downloads_list().into_iter().take(6).collect();
+    let clips: Vec<_> = crate::clipboard::clipboard_items()
+        .into_iter()
+        .filter(|c| c.kind != crate::clipboard::ClipKind::Image)
+        .take(5)
+        .map(|c| serde_json::json!({ "id": c.id, "preview": c.preview }))
+        .collect();
+    let load = cheap_load();
+    let media = crate::media::get_media().map(|m| serde_json::json!({ "title": m.title, "artist": m.artist }));
+    let downloads: Vec<_> = downloads
+        .into_iter()
+        .map(|d| serde_json::json!({ "id": d.id, "name": d.name, "state": d.state, "size": d.size, "done": d.done, "speed": d.speed }))
+        .collect();
+    serde_json::json!({
+        "media": media,
+        "volume": controls.master.map(|(level, _)| level),
+        "brightness": cached_brightness(false),
+        "micMuted": crate::mic::mic_state().muted,
+        "power": crate::platform::power_mode(),
+        "cpu": load.cpu, "ram": load.ram, "gpu": load.gpu,
+        "notifications": notifications,
+        "downloads": downloads,
+        "clips": clips,
+    })
+}
+
+type Reply = (&'static str, &'static str, String);
+
+fn ok() -> Reply {
+    ("204 No Content", "text/plain; charset=utf-8", String::new())
+}
+
+fn bad() -> Reply {
+    ("400 Bad Request", "text/plain; charset=utf-8", String::new())
+}
+
+/// Sleep (rundll32) or restart and shut down (shutdown.exe, 5 s grace).
+fn run_power(program: &str, args: &[&str]) -> Reply {
+    match std::process::Command::new(program).args(args).spawn() {
+        Ok(_) => ok(),
+        Err(_) => bad(),
+    }
+}
+
+/// The notch's own tools, asked from the phone; None for other actions.
+fn tool(action: &str, query: &str) -> Option<Reply> {
+    use crate::controls::PowerMode;
+    let app = APP.get()?;
+    let id = || query_text(query, "i").and_then(|v| v.parse::<u64>().ok());
+    let power = |mode| crate::platform::set_power_mode(mode).map_or_else(|_| bad(), |()| ok());
+    Some(match action {
+        "vol" => query_int(query, "l").map_or_else(bad, |l| crate::platform::set_master_volume(l.clamp(0, 100) as u8).map_or_else(|_| bad(), |()| ok())),
+        "bright" => query_int(query, "l").map_or_else(bad, |l| {
+            let level = l.clamp(0, 100) as u8;
+            std::thread::spawn(move || {
+                let _ = crate::platform::set_brightness(level);
+                cached_brightness(true);
+            });
+            ok()
+        }),
+        "mic" => {
+            crate::mic::toggle(app);
+            ok()
+        }
+        "power" => match query_text(query, "m").as_deref() {
+            Some("efficiency") => power(PowerMode::Efficiency),
+            Some("balanced") => power(PowerMode::Balanced),
+            Some("performance") => power(PowerMode::Performance),
+            _ => bad(),
+        },
+        "notif-open" => id().map_or_else(bad, |i| crate::notifications::notification_open(app.clone(), i as u32).map_or_else(|_| bad(), |()| ok())),
+        "notif-dismiss" => id().map_or_else(bad, |i| {
+            crate::notifications::notification_dismiss(app.clone(), i as u32);
+            ok()
+        }),
+        "dl-pause" => id().map_or_else(bad, |i| {
+            crate::downloads::downloads_pause(i);
+            ok()
+        }),
+        "dl-resume" => id().map_or_else(bad, |i| {
+            crate::downloads::downloads_resume(i);
+            ok()
+        }),
+        "clip" => match query_text(query, "t") {
+            Some(t) if !t.is_empty() && t.len() <= 3000 => {
+                crate::platform::write_clipboard(&crate::clipboard::ClipContent::Text(t)).map_or_else(|_| bad(), |()| ok())
+            }
+            _ => bad(),
+        },
+        "openurl" => match query_text(query, "u").as_deref().and_then(safe_web_link) {
+            Some(u) => run_power("rundll32.exe", &["url.dll,FileProtocolHandler", &u]),
+            None => bad(),
+        },
+        "sleep" => run_power("rundll32.exe", &["powrprof.dll,SetSuspendState", "0,1,0"]),
+        "restart" => run_power("shutdown.exe", &["/r", "/t", "5"]),
+        "shutdown" => run_power("shutdown.exe", &["/s", "/t", "5"]),
+        _ => return None,
+    })
 }
 
 /// A query's integer value: `x=12&y=-3`.
@@ -184,18 +379,24 @@ pub fn route(method: &str, target: &str, french: bool) -> Option<(&'static str, 
     }
     let token = parts.next()?;
     {
-        let mut linked = link();
+        let linked = link();
         match linked.as_ref() {
-            Some(l) if l.until <= Instant::now() => {
-                *linked = None;
-                return None;
-            }
             Some(l) if share::same_token(&l.token, token) => {}
             _ => return None,
         }
     }
-    Some(match (method, parts.next(), parts.next()) {
+    let (first, second) = (parts.next(), parts.next());
+    // The notch's tools first; each runs once.
+    if method == "POST"
+        && second.is_none()
+        && let Some(action) = first
+        && let Some(reply) = tool(action, query)
+    {
+        return Some(reply);
+    }
+    Some(match (method, first, second) {
         ("GET", None, _) => ("200 OK", "text/html; charset=utf-8", page(french)),
+        ("GET", Some("state"), None) => ("200 OK", "application/json; charset=utf-8", state().to_string()),
         ("GET", Some("apps"), None) => {
             let names: Vec<String> = deck_apps().into_iter().map(|a| a.name).collect();
             ("200 OK", "application/json; charset=utf-8", serde_json::to_string(&names).unwrap_or_default())
@@ -208,14 +409,14 @@ pub fn route(method: &str, target: &str, french: bool) -> Option<(&'static str, 
             }
         }
         ("POST", Some("type"), None) => match query_text(query, "t") {
-            Some(text) if !text.is_empty() && text.chars().count() <= 2000 => {
+            Some(text) if !text.is_empty() && text.chars().count() <= 1000 => {
                 crate::platform::deck_type(&text);
                 ("204 No Content", "text/plain; charset=utf-8", String::new())
             }
             _ => ("400 Bad Request", "text/plain; charset=utf-8", String::new()),
         },
-        ("POST", Some("download"), None) => match query_text(query, "u") {
-            Some(link) if link.starts_with("http://") || link.starts_with("https://") => {
+        ("POST", Some("download"), None) => match query_text(query, "u").as_deref().and_then(safe_web_link) {
+            Some(link) => {
                 tauri::async_runtime::spawn(crate::downloads::downloads_add(link, None, None));
                 ("204 No Content", "text/plain; charset=utf-8", String::new())
             }
@@ -238,98 +439,14 @@ fn page(french: bool) -> String {
     } else {
         ("Slide to move · tap to click · two fingers: scroll, or tap for right-click", "Ultimate Notch · on your Wi-Fi only")
     };
+    let port = share::server_address().map(|(_, p)| p).unwrap_or(0);
     PAGE.replace("{lang}", if french { "fr" } else { "en" })
         .replace("{hint}", hint)
         .replace("{foot}", foot)
+        .replace("{namehost}", &name_host(port))
 }
 
-const PAGE: &str = r#"<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="robots" content="noindex"><title>Deck</title><style>
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:#000;color:#fff;font:15px -apple-system,system-ui,sans-serif;overscroll-behavior:none}
-main{display:flex;flex-direction:column;gap:10px;height:100%;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
-nav{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:16px;background:#141416}
-nav button{height:36px;font-size:14px;font-weight:600;background:none;color:#ffffff99}
-nav button.on{background:#2a2a2e;color:#fff}
-section{display:none;flex:1;flex-direction:column;gap:10px;min-height:0}
-section.on{display:flex}
-#pad{flex:1;border-radius:26px;background:radial-gradient(120% 90% at 50% 0%,#1d1d22,#0c0c0f);box-shadow:inset 0 0 0 1px #ffffff14;touch-action:none;display:grid;place-items:center;color:#ffffff50;font-size:13px;text-align:center;padding:24px;user-select:none;-webkit-user-select:none}
-.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.row4{grid-template-columns:repeat(4,1fr)}
-button{height:54px;border:0;border-radius:16px;background:#1c1c1f;color:#fff;font:inherit;font-size:16px;touch-action:manipulation;transition:transform .12s,background .12s;user-select:none;-webkit-user-select:none}
-button:active{transform:scale(.94);background:#2c2c30}
-.small{font-size:13px;font-weight:600}
-.wide{display:flex;gap:8px}
-input{flex:1;min-width:0;height:50px;padding:0 14px;border:0;border-radius:16px;background:#1c1c1f;color:#fff;font:inherit;font-size:16px;outline:none}
-.go{width:86px;background:#0a84ff;font-weight:700;font-size:14px}
-.apps{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;overflow:auto}
-.apps button{font-size:14px;font-weight:600;text-align:left;padding:0 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-h3{margin:4px 2px 0;color:#ffffff60;font-size:12px;font-weight:700;letter-spacing:.5px;text-transform:uppercase}
-.danger{background:#3a1416}
-#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 70px);transform:translateX(-50%);padding:10px 16px;border-radius:14px;background:#2c2c30;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
-#toast.on{opacity:1}
-footer{text-align:center;color:#ffffff38;font-size:11px}
-</style></head><body><main>
-<nav><button class="on" data-tab="pad">Pad</button><button data-tab="keys">Keys</button><button data-tab="more">Apps</button></nav>
-<section id="s-pad" class="on">
-<div id="pad">{hint}</div>
-<div class="row"><button data-a="prev">⏮</button><button data-a="play">⏯</button><button data-a="next">⏭</button></div>
-<div class="row"><button data-a="voldown">🔉</button><button data-a="mute">🔇</button><button data-a="volup">🔊</button></div>
-</section>
-<section id="s-keys">
-<div class="wide"><input id="text" placeholder="Type, then Send" autocomplete="off" autocorrect="off"><button class="go" id="send">Send</button></div>
-<div class="row row4"><button class="small" data-k="esc">Esc</button><button class="small" data-k="tab">Tab</button><button class="small" data-k="backspace">⌫</button><button class="small" data-k="enter">Enter</button></div>
-<div class="row"><button class="small" data-k="space">Space</button><button data-k="up">↑</button><button class="small" data-k="full">F11</button></div>
-<div class="row"><button data-k="left">←</button><button data-k="down">↓</button><button data-k="right">→</button></div>
-<div class="row row4"><button class="small" data-k="copy">Copy</button><button class="small" data-k="paste">Paste</button><button class="small" data-k="undo">Undo</button><button class="small" data-k="all">All</button></div>
-<div class="row"><button class="small" data-k="alttab">Alt+Tab</button><button class="small" data-k="desktop">Desktop</button><button class="small" data-k="close">Close</button></div>
-</section>
-<section id="s-more">
-<h3>Download on the PC</h3>
-<div class="wide"><input id="link" placeholder="Paste a link" autocomplete="off" inputmode="url"><button class="go" id="dl">Get</button></div>
-<h3>Apps</h3>
-<div class="apps" id="apps"></div>
-<h3>Power</h3>
-<div class="row"><button class="small" data-a="lock">🔒 Lock</button><button class="small" data-a="screenoff">🌙 Screen off</button><button class="small" data-k="desktop">🖥 Desktop</button></div>
-</section>
-<footer>{foot}</footer></main><div id="toast"></div><script>
-const base=location.pathname.replace(/\/$/,"");
-const send=(a,q="")=>fetch(base+"/"+a+(q?"?"+q:""),{method:"POST",keepalive:true}).then(r=>r.ok).catch(()=>false);
-const toast=(t)=>{const e=document.getElementById("toast");e.textContent=t;e.classList.add("on");setTimeout(()=>e.classList.remove("on"),1400)};
-const buzz=()=>navigator.vibrate&&navigator.vibrate(8);
-document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>{
- document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
- document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id==="s-"+b.dataset.tab));
- if(b.dataset.tab==="more")loadApps();}));
-document.querySelectorAll("[data-a]").forEach(b=>b.addEventListener("click",()=>{buzz();send(b.dataset.a)}));
-document.querySelectorAll("[data-k]").forEach(b=>b.addEventListener("click",()=>{buzz();send("key","k="+b.dataset.k)}));
-const text=document.getElementById("text");
-const sendText=()=>{if(!text.value)return;send("type","t="+encodeURIComponent(text.value)).then(ok=>toast(ok?"Sent":"Not sent"));text.value=""};
-document.getElementById("send").addEventListener("click",sendText);
-text.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();sendText()}});
-const link=document.getElementById("link");
-document.getElementById("dl").addEventListener("click",()=>{const u=link.value.trim();if(!u)return;
- send("download","u="+encodeURIComponent(u)).then(ok=>toast(ok?"Downloading on the PC":"Not a link"));link.value=""});
-let loaded=false;
-function loadApps(){if(loaded)return;loaded=true;fetch(base+"/apps").then(r=>r.json()).then(names=>{
- const box=document.getElementById("apps");box.innerHTML="";
- if(!names.length){box.textContent="Add apps to the Dock in the Hub";return}
- names.forEach((n,i)=>{const b=document.createElement("button");b.textContent=n;b.addEventListener("click",()=>{buzz();send("launch","i="+i).then(ok=>toast(ok?"Opening "+n:"Could not open"))});box.appendChild(b)})}).catch(()=>{loaded=false})}
-const pad=document.getElementById("pad");
-let dx=0,dy=0,sy=0,last=null,start=0,moved=0,fingers=0;
-const SPEED=1.6;
-setInterval(()=>{if(dx||dy){send("move","x="+Math.round(dx)+"&y="+Math.round(dy));dx=dy=0}
- if(sy){send("scroll","y="+Math.round(sy));sy=0}},33);
-pad.addEventListener("touchstart",e=>{e.preventDefault();fingers=Math.max(fingers,e.touches.length);
- const t=e.touches[0];last={x:t.clientX,y:t.clientY};if(e.touches.length===1){start=Date.now();moved=0}},{passive:false});
-pad.addEventListener("touchmove",e=>{e.preventDefault();const t=e.touches[0];if(!last)return;
- const mx=t.clientX-last.x,my=t.clientY-last.y;last={x:t.clientX,y:t.clientY};moved+=Math.abs(mx)+Math.abs(my);
- if(e.touches.length>=2){sy+=-my*2}else{const a=1+Math.min(Math.hypot(mx,my)/12,2);dx+=mx*SPEED*a;dy+=my*SPEED*a}},{passive:false});
-pad.addEventListener("touchend",e=>{e.preventDefault();if(e.touches.length)return;
- if(Date.now()-start<220&&moved<10){buzz();send(fingers>=2?"right":"click")}last=null;fingers=0},{passive:false});
-</script></body></html>"#;
+const PAGE: &str = include_str!("deck_page.html");
 
 #[cfg(test)]
 mod tests {
@@ -346,6 +463,15 @@ mod tests {
         assert_eq!(input_of("key", "k=alttab"), Some(DeckInput::Key(Key::AltTab)));
         assert_eq!(input_of("key", "k=format"), None);
         assert_eq!(query_text("t=hello+w%C3%B6rld&x=1", "t").as_deref(), Some("hello wörld"));
+    }
+
+    #[test]
+    fn only_plain_web_links_are_opened() {
+        assert_eq!(safe_web_link("https://example.com/a?b=1").as_deref(), Some("https://example.com/a?b=1"));
+        assert!(safe_web_link("http://x\" \"C:\\evil.exe").is_none());
+        assert!(safe_web_link("file:///C:/Windows").is_none());
+        assert!(safe_web_link("HTTPS://EXAMPLE.COM").is_some(), "case is fine");
+        assert!(safe_web_link("javascript:alert(1)").is_none());
     }
 
     #[test]

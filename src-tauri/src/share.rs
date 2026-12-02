@@ -168,14 +168,25 @@ pub fn new_token() -> Result<String, getrandom::Error> {
     }))
 }
 
+/// The phone server's port.
+const FIXED_PORT: u16 = 47124;
+
+/// Starts the phone server now (at start, when a phone is linked).
+pub fn start_server() {
+    if let Err(e) = server_port() {
+        log::warn!("phone server could not start: {e}");
+    }
+}
+
 fn server_port() -> io::Result<u16> {
     if let Some(port) = PORT.get() {
         return Ok(*port);
     }
-    let port = serve(TcpListener::bind(SocketAddr::from((
-        Ipv4Addr::UNSPECIFIED,
-        0,
-    )))?)?;
+    // A fixed port, so links saved on a phone keep working after a
+    // restart; any free one if another program holds it.
+    let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, FIXED_PORT)))
+        .or_else(|_| TcpListener::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0))))?;
+    let port = serve(listener)?;
     Ok(*PORT.get_or_init(|| port))
 }
 
@@ -266,6 +277,14 @@ pub fn route(target: &str, now: Instant) -> Route {
     }
 }
 
+/// Whether a peer is on a home or office network (or this PC).
+pub fn private_peer(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || v4.is_loopback(),
+        IpAddr::V6(v6) => v6.is_loopback() || (v6.segments()[0] & 0xffc0) == 0xfe80 || (v6.segments()[0] & 0xfe00) == 0xfc00,
+    }
+}
+
 fn read_line(reader: &mut impl BufRead) -> io::Result<String> {
     let mut line = String::new();
     reader.take(MAX_LINE).read_line(&mut line)?;
@@ -276,7 +295,17 @@ fn handle(stream: TcpStream) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
     stream.set_write_timeout(Some(Duration::from_secs(30)))?;
     let mut reader = BufReader::new(stream.try_clone()?);
+    // The phone link answers only this PC's own network: private and
+    // link-local addresses, never one from the internet.
+    if !stream.peer_addr().is_ok_and(|a| private_peer(a.ip())) {
+        return Ok(());
+    }
     let request = read_line(&mut reader)?;
+    // A line cut at the limit would act on half of what was sent.
+    if !request.ends_with('\n') {
+        let mut out = stream;
+        return reply(&mut out, "414 URI Too Long", "text/plain; charset=utf-8", b"", false);
+    }
     // Of the headers, only the phone's language: its page is written in it.
     let mut french = false;
     loop {
@@ -303,11 +332,11 @@ fn handle(stream: TcpStream) -> io::Result<()> {
                 "text/html; charset=utf-8",
                 message_page(
                     french,
-                    pick(french, "Ce lien a expiré", "This link has expired"),
+                    pick(french, "Ce téléphone n'est plus lié", "This phone is no longer linked"),
                     pick(
                         french,
-                        "Refais le QR code dans les réglages (Widgets › Deck).",
-                        "Make a new QR code in the settings (Widgets › Deck).",
+                        "Scanne à nouveau le QR code (Hub › Deck sur le téléphone).",
+                        "Scan the QR code again (Hub › Phone Deck).",
                     ),
                 )
                 .as_bytes(),

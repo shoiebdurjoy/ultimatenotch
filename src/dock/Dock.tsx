@@ -202,8 +202,8 @@ export function Dock() {
     const send = () => {
       const rects = [el, popRef.current]
         .filter((n): n is HTMLDivElement => Boolean(n))
-        .map((n) => n.getBoundingClientRect())
-        .map((r) => [r.left, r.top, r.width, r.height]);
+        .map((n) => [n.getBoundingClientRect(), parseFloat(getComputedStyle(n).borderTopLeftRadius) || 0] as const)
+        .map(([r, radius]) => [r.left, r.top, r.width, r.height, radius]);
       invoke("dock_region", { rects }).catch(() => {});
     };
     const observer = new ResizeObserver(send);

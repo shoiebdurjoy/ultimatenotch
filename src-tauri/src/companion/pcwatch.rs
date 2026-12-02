@@ -309,6 +309,8 @@ pub fn companion_pc_live(watch: Option<bool>) -> Live {
     LIVE.lock().ok().and_then(|l| l.clone()).unwrap_or_default()
 }
 
+pub type GpuReader = os::Gpu;
+
 /// A fresh GPU load reader (Windows' "GPU Engine" counters), for the game strip.
 pub fn gpu_reader() -> Option<os::Gpu> {
     os::Gpu::new()
@@ -540,6 +542,10 @@ mod os {
         query: PDH_HQUERY,
         counter: PDH_HCOUNTER,
     }
+
+    // SAFETY: PDH query handles may be used from any thread; each reader is
+    // used by one thread at a time (owned, or behind a Mutex).
+    unsafe impl Send for Gpu {}
 
     impl Gpu {
         pub fn new() -> Option<Self> {
