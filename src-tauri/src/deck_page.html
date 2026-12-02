@@ -45,6 +45,16 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;heigh
 #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 70px);transform:translateX(-50%);padding:10px 16px;border-radius:14px;background:#2c2c30;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
 #toast.on{opacity:1}
 #off{display:none;padding:10px;border-radius:12px;background:#3a2a10;color:#ffcf70;font-size:13px;text-align:center}
+
+.hint{font-size:11px;color:#ffffff60;margin:0 2px 8px}
+.ag{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:14px;background:#ffffff0a}
+.ag i{width:9px;height:9px;border-radius:50%;flex:none;background:#8e8e93}
+.ag i.working{background:#0a84ff;animation:pulse 1.4s ease-in-out infinite}.ag i.waiting,.ag i.question{background:#ff9f0a}.ag i.done{background:#30d158}.ag i.failed{background:#ff453a}
+@keyframes pulse{50%{opacity:.35}}
+.ag .t{flex:1;min-width:0}.ag b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ag span{font-size:12px;color:#ffffff80;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}.ag em{font-style:normal;font-size:11px;color:#ffffff60}
+.use{margin-top:10px}.use h4{margin:0 0 6px;font-size:12px;font-weight:600;color:#ffffffa0}
+.ub{display:flex;align-items:center;gap:8px;font-size:11px;color:#ffffff90;margin:4px 0}.ub>span{width:52px}.ub>em{font-style:normal;width:84px;text-align:right;color:#ffffff60}
+.ub .bar{flex:1;height:6px;margin:0}
 footer{text-align:center;color:#ffffff38;font-size:11px}
 </style></head><body><main>
 <div id="off">PC not reachable: is it on, and this phone on the same Wi-Fi?</div>
@@ -59,10 +69,11 @@ footer{text-align:center;color:#ffffff38;font-size:11px}
 <div class="slider" id="brow"><label>☀️</label><input type="range" id="bright" min="0" max="100"></div>
 <div class="row"><button class="small" id="mic" data-a="mic">🎙 Mic</button><button class="small" data-a="mute">🔇 Sound</button><button class="small" id="power">⚡ Balanced</button></div></div>
 <div class="card"><h3>PC</h3><div class="stats"><div><b id="cpu">–</b><span>CPU %</span></div><div><b id="ram">–</b><span>RAM %</span></div><div><b id="gpu">–</b><span>GPU %</span></div></div></div>
+<div class="card"><h3>Clipboard · phone ⇄ PC</h3><div class="wide" style="margin-bottom:6px"><input id="clipin" placeholder="Long-press here › Paste: it goes to the PC" autocomplete="off"><button class="go" id="clipsend">Send</button></div><div class="hint">Pasting sends it straight away; it shows in the notch's Clipboard tab.</div><div class="list" id="clips"></div></div>
+<div class="card"><h3>AI agents</h3><div class="list" id="agents"></div><div id="usage"></div></div>
 <div class="card"><h3>Notifications</h3><div class="list" id="notifs"></div></div>
 <div class="card"><h3>Downloads</h3><div class="wide" style="margin-bottom:8px"><input id="link" placeholder="Paste a link to download on the PC" inputmode="url" autocomplete="off"><button class="go" id="dl">Get</button></div><div class="list" id="downloads"></div></div>
 <div class="card"><h3>Shelf · phone ⇄ PC</h3><label class="go" style="display:grid;place-items:center;width:100%;height:46px;border-radius:14px;margin-bottom:8px">⬆ Send photos or files to the PC<input type="file" id="up" multiple style="display:none"></label><div class="list" id="shelf"></div></div>
-<div class="card"><h3>Clipboard</h3><div class="wide" style="margin-bottom:8px"><input id="clipin" placeholder="Text to put on the PC's clipboard" autocomplete="off"><button class="go" id="clipsend">Copy</button></div><div class="list" id="clips"></div></div>
 </section>
 
 <section id="s-pad">
@@ -156,8 +167,9 @@ const text=document.getElementById("text");
 const sendText=()=>{if(!text.value)return;send("type","e="+seal(text.value)).then(ok=>toast(ok?"Sent":"Not sent"));text.value=""};
 document.getElementById("send").addEventListener("click",sendText);
 text.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();sendText()}});
-const field=(id,btn,act,key,msg)=>{const el=document.getElementById(id);const go=()=>{const v=el.value.trim();if(!v)return;send(act,"e="+seal(v)).then(ok=>{toast(ok?msg:"Not sent");setTimeout(refresh,500)});el.value=""};document.getElementById(btn).addEventListener("click",go);el.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();go()}})};
-field("link","dl","download","u","Downloading on the PC");field("clipin","clipsend","clip","t","On the PC's clipboard");field("url","open","openurl","u","Opened on the PC");
+const field=(id,btn,act,key,msg)=>{const el=document.getElementById(id);const go=()=>{const v=el.value.trim();if(!v)return;if(enc(v).length>3000){toast("Too long: send it in parts");return}send(act,"e="+seal(v)).then(ok=>{toast(ok?msg:"Not sent");if(ok)el.value="";setTimeout(refresh,500)})};document.getElementById(btn).addEventListener("click",go);el.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();go()}})};
+field("link","dl","download","u","Downloading on the PC");
+document.getElementById("clipin").addEventListener("paste",()=>setTimeout(()=>document.getElementById("clipsend").click(),0));field("clipin","clipsend","clip","t","On the PC's clipboard");field("url","open","openurl","u","Opened on the PC");
 const size=(n)=>n>1073741824?(n/1073741824).toFixed(1)+" GB":n>1048576?(n/1048576).toFixed(1)+" MB":Math.round((n||0)/1024)+" KB";
 // Copy on the phone: the clipboard API needs HTTPS, so the classic way first.
 function copyHere(t){const a=document.createElement("textarea");a.value=t;a.setAttribute("readonly","");a.style.cssText="position:fixed;opacity:0";document.body.appendChild(a);a.select();a.setSelectionRange(0,t.length);let ok=false;try{ok=document.execCommand("copy")}catch{}a.remove();toast(ok?"Copied on the phone":"Long-press the text to copy")}
@@ -167,7 +179,20 @@ document.getElementById("up").addEventListener("change",async e=>{const files=[.
   x.upload.onprogress=p=>{if(p.lengthComputable)toast(`Sending ${n+1}/${files.length}: ${Math.round(p.loaded/p.total*100)}%`)};
   x.onload=()=>{toast(x.status===200?"On the PC's Shelf":"Not sent");res()};x.onerror=()=>{toast("Not sent");res()};x.send(f)})}
  refresh()});
-function render(s){const num=v=>/^\d+$/.test(String(v));s.notifications=(s.notifications||[]).filter(x=>num(x.id));s.downloads=(s.downloads||[]).filter(x=>num(x.id));s.shelf=(s.shelf||[]).filter(x=>num(x.id));
+const AGN={claude:"Claude Code",codex:"Codex",antigravity:"Antigravity"},AGS={ready:"Ready",working:"Working",waiting:"Needs you",question:"Asking you",done:"Done",failed:"Stopped"};
+const ago=ms=>{const m=Math.max(0,Math.round((Date.now()-ms)/60000));return m<1?"now":m<60?m+" min":Math.round(m/60)+" h"};
+const until=sec=>{if(!sec)return"";const m=Math.round((sec*1000-Date.now())/60000);return m<=0?"resets now":m<60?"resets in "+m+" min":m<1440?"resets in "+Math.round(m/60)+" h":"resets in "+Math.round(m/1440)+" d"};
+function renderAgents(s){const box=document.getElementById("agents"),list=(s.agents||[]).slice();box.innerHTML="";
+ if(s.antigravity&&!list.some(a=>a.agent==="antigravity"))list.push({agent:"antigravity",project:"In use on the PC",state:"working",since:0});
+ if(!list.length)box.innerHTML='<div class="empty">No AI sessions right now</div>';
+ list.forEach(a=>{const st=String(a.state||"ready"),d=document.createElement("div");d.className="ag";
+  const doing=st==="working"&&a.tool?a.tool+(a.target?" · "+a.target:""):AGS[st]||st;
+  d.innerHTML=`<i class="${esc(st)}"></i><div class="t"><b>${esc(AGN[a.agent]||a.agent)} · ${esc(a.project)}</b><span>${esc(doing)}</span></div><em>${a.since?esc(ago(a.since)):""}</em>`;box.appendChild(d)});
+ const u=document.getElementById("usage");u.innerHTML="";
+ (s.usage||[]).forEach(x=>{if(!(x.windows||[]).length)return;const g=document.createElement("div");g.className="use";g.innerHTML=`<h4>${esc(AGN[x.agent]||x.agent)} usage</h4>`;
+  x.windows.forEach(w=>{const pct=Math.max(0,Math.min(100,Number(w.used)||0)),r=document.createElement("div");r.className="ub";
+   r.innerHTML=`<span>${w.minutes===300?"5 hours":w.minutes===10080?"Week":esc(w.minutes+" min")}</span><div class="bar"><i style="width:${pct}%;background:${pct>=90?"#ff453a":pct>=70?"#ff9f0a":""}"></i></div><b>${Math.round(pct)}%</b><em>${esc(until(w.resetsAt))}</em>`;g.appendChild(r)});u.appendChild(g)})}
+function render(s){renderAgents(s);const num=v=>/^\d+$/.test(String(v));s.notifications=(s.notifications||[]).filter(x=>num(x.id));s.downloads=(s.downloads||[]).filter(x=>num(x.id));s.shelf=(s.shelf||[]).filter(x=>num(x.id));
  document.getElementById("off").style.display="none";
  const m=s.media;document.getElementById("mtitle").textContent=m?m.title||"Playing":"Nothing playing";document.getElementById("martist").textContent=m?(m.artist||""):"";
  if(!sliding){if(s.volume!=null)document.getElementById("vol").value=s.volume;if(s.brightness!=null)document.getElementById("bright").value=s.brightness}
@@ -204,12 +229,33 @@ function loadApps(){if(loaded)return;loaded=true;fetch(base+"/apps",{headers:sig
  if(!names.length){box.innerHTML='<div class="empty">Add apps to the Dock in the Hub</div>';return}
  names.forEach((n,i)=>{const b=document.createElement("button");b.className="small";b.textContent=n;b.addEventListener("click",()=>{buzz();send("launch","i="+i).then(ok=>toast(ok?"Opening "+n:"Could not open"))});box.appendChild(b)})}).catch(()=>{loaded=false})}
 const pad=document.getElementById("pad");
-let dx=0,dy=0,sy=0,last=null,start=0,moved=0,fingers=0;const SPEED=1.6;
-// Sends only while a finger is on the pad: no timer otherwise (battery).
-let loop=null;
-const flush=()=>{if(dx||dy){send("move","x="+Math.round(dx)+"&y="+Math.round(dy));dx=dy=0}if(sy){send("scroll","y="+Math.round(sy));sy=0}};
-pad.addEventListener("touchstart",e=>{e.preventDefault();if(!loop)loop=setInterval(flush,33);fingers=Math.max(fingers,e.touches.length);const t=e.touches[0];last={x:t.clientX,y:t.clientY};if(e.touches.length===1){start=Date.now();moved=0}},{passive:false});
-pad.addEventListener("touchmove",e=>{e.preventDefault();const t=e.touches[0];if(!last)return;const mx=t.clientX-last.x,my=t.clientY-last.y;last={x:t.clientX,y:t.clientY};moved+=Math.abs(mx)+Math.abs(my);
- if(e.touches.length>=2){sy+=-my*2}else{const a=1+Math.min(Math.hypot(mx,my)/12,2);dx+=mx*SPEED*a;dy+=my*SPEED*a}},{passive:false});
-pad.addEventListener("touchend",e=>{e.preventDefault();if(e.touches.length)return;flush();clearInterval(loop);loop=null;if(Date.now()-start<220&&moved<10){buzz();send(fingers>=2?"right":"click")}last=null;fingers=0},{passive:false});
+// ---- Trackpad: a Mac-like curve (slow moves precise, fast ones reach far),
+// sub-pixel steps sent as sixteenths of a point, and a flick keeps gliding
+// and eases out. The PC scales points to the monitor under the pointer.
+// Frames run only while a finger or a glide is moving (battery).
+let dx=0,dy=0,sy=0,last=null,start=0,moved=0,fingers=0,trail=[],glide=null,raf=0,inflight=0,stopTap=false;
+const SPEED=1.25,FRICTION=325;
+const gain=v=>{const p=Math.pow(v,1.4);return 0.85+3.4*p/(p+0.75)};
+const quick=(a,q)=>{const target=base+"/"+a+"?"+q,c=new AbortController(),t=setTimeout(()=>c.abort(),1500);inflight++;return fetch(target,{method:"POST",signal:c.signal,headers:signed("POST",target)}).catch(()=>{}).finally(()=>{clearTimeout(t);inflight--})};
+const pump=()=>{if(!raf)raf=requestAnimationFrame(frame)};
+let prevT=0;
+function frame(t){raf=0;const dt=prevT?Math.min(t-prevT,50):16;prevT=t;
+ if(glide){const k=Math.exp(-dt/FRICTION);const f=FRICTION*(1-k);dx+=glide.x*f;dy+=glide.y*f;sy+=glide.s*f;glide.x*=k;glide.y*=k;glide.s*=k;
+  if(Math.hypot(glide.x,glide.y)<0.015&&Math.abs(glide.s)<0.03)glide=null}
+ if(inflight<4){const mx=Math.trunc(dx*16),my=Math.trunc(dy*16);
+  if(mx||my){dx-=mx/16;dy-=my/16;quick("move","x="+mx+"&y="+my)}
+  const s=Math.trunc(sy);if(s){sy-=s;quick("scroll","y="+s)}}
+ else{const c=(v,m)=>Math.max(-m,Math.min(m,v));dx=c(dx,25);dy=c(dy,25);sy=c(sy,400)}
+ if(glide||Math.abs(dx)>=1/16||Math.abs(dy)>=1/16||Math.abs(sy)>=1)pump();else prevT=0}
+pad.addEventListener("touchstart",e=>{e.preventDefault();stopTap=stopTap||!!glide;glide=null;fingers=Math.max(fingers,e.touches.length);const t=e.touches[0];last={x:t.clientX,y:t.clientY,t:e.timeStamp};trail=[];if(e.touches.length===1){start=Date.now();moved=0}pump()},{passive:false});
+pad.addEventListener("touchmove",e=>{e.preventDefault();const t=e.touches[0];if(!last)return;const mx=t.clientX-last.x,my=t.clientY-last.y,ms=Math.max(e.timeStamp-last.t,1);last={x:t.clientX,y:t.clientY,t:e.timeStamp};moved+=Math.abs(mx)+Math.abs(my);
+ let ox=0,oy=0,os=0;if(e.touches.length>=2){os=-my*2.2;sy+=os}else{const g=gain(Math.hypot(mx,my)/ms)*SPEED;ox=mx*g;oy=my*g;dx+=ox;dy+=oy}
+ trail.push({t:e.timeStamp,x:ox,y:oy,s:os});while(trail.length&&e.timeStamp-trail[0].t>90)trail.shift();pump()},{passive:false});
+pad.addEventListener("touchend",e=>{e.preventDefault();if(e.touches.length)return;
+ const now=e.timeStamp,recent=trail.filter(p=>now-p.t<=90);
+ if(recent.length>=2&&last&&now-last.t<45){const span=Math.max(now-recent[0].t,16);let x=0,y=0,s=0;recent.forEach(p=>{x+=p.x;y+=p.y;s+=p.s});
+  const v={x:x/span,y:y/span,s:s/span};if(Math.hypot(v.x,v.y)>0.35||Math.abs(v.s)>0.6)glide=v}
+ if(!stopTap&&Date.now()-start<220&&moved<10){buzz();send(fingers>=2?"right":"click")}
+ last=null;fingers=0;trail=[];stopTap=false;pump()},{passive:false});
+pad.addEventListener("touchcancel",()=>{stopTap=false;moved=0;last=null;fingers=0;trail=[];glide=null});
 </script></body></html>

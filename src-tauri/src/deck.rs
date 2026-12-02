@@ -5,8 +5,10 @@
 //! unlinks it; only with its random token, and only on the same Wi-Fi.
 //! The page asks for news only while it is open on the phone.
 //!
-//! The page batches finger moves (about 30 a second) into small requests,
-//! so the Wi-Fi is never flooded; each one becomes a single SendInput.
+//! The page batches finger moves (about 60 a second, only while a finger
+//! or a flick's glide is moving) into small requests, in sixteenths of a
+//! point after a Mac-like acceleration curve; the PC scales them to the
+//! monitor under the pointer.
 
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -17,6 +19,8 @@ use crate::share::{self, PhoneLink};
 const LIFETIME: Duration = Duration::from_secs(10 * 365 * 24 * 60 * 60);
 /// A single request never moves the pointer further than this.
 const MAX_STEP: i32 = 400;
+/// Moves come in sixteenths of a point.
+const MAX_MOVE: i32 = MAX_STEP * 16;
 
 use crate::deck_auth::Pair;
 
@@ -329,7 +333,42 @@ fn state() -> serde_json::Value {
         "downloads": downloads,
         "clips": clips,
         "shelf": crate::shelf::phone_list(),
+        "agents": phone_agents(&crate::agents::agents_sessions()),
+        "usage": crate::agents::agents_usage(),
+        // Antigravity reports no sessions: the phone shows it while it is in front.
+        "antigravity": crate::companion::activity::companion_activity().is_some_and(|a| a.app == "Antigravity"),
     })
+}
+
+/// The AI sessions the notch shows, cut to what the phone needs: which
+/// agent, which project, what it is doing and since when. No questions,
+/// diffs or commands in full: a target is a short line at most.
+pub fn phone_agents(sessions: &[crate::agents::Session]) -> Vec<serde_json::Value> {
+    // A command line can carry secrets: only a file's or page's last part.
+    let shell = |tool: &Option<String>| {
+        tool.as_deref().is_some_and(|t| {
+            let t = t.to_lowercase();
+            ["bash", "shell", "powershell", "exec", "command", "terminal"].iter().any(|k| t.contains(k))
+        })
+    };
+    let short = |s: &crate::agents::Session| {
+        if shell(&s.tool) {
+            return None;
+        }
+        let t = s.target.as_deref()?.trim_end_matches(['/', '\\']);
+        let last = t.rsplit(['/', '\\']).next().unwrap_or(t);
+        Some(last.chars().take(48).collect::<String>())
+    };
+    sessions
+        .iter()
+        .take(8)
+        .map(|s| {
+            serde_json::json!({
+                "agent": s.agent, "project": s.project, "state": s.state,
+                "tool": s.tool, "target": short(s), "since": s.since,
+            })
+        })
+        .collect()
 }
 
 type Reply = (&'static str, &'static str, String);
@@ -391,7 +430,11 @@ fn tool(action: &str, query: &str) -> Option<Reply> {
         }),
         "clip" => match sealed_text(query) {
             Some(t) if !t.is_empty() && t.len() <= 3000 => {
-                crate::platform::write_clipboard(&crate::clipboard::ClipContent::Text(t)).map_or_else(|_| bad(), |()| ok())
+                let done = match APP.get() {
+                    Some(app) => crate::clipboard::from_phone(app, t),
+                    None => crate::platform::write_clipboard(&crate::clipboard::ClipContent::Text(t)),
+                };
+                done.map_or_else(|_| bad(), |()| ok())
             }
             _ => bad(),
         },
@@ -419,7 +462,10 @@ fn query_int(query: &str, key: &str) -> Option<i32> {
 pub fn input_of(action: &str, query: &str) -> Option<DeckInput> {
     let clamp = |v: i32| v.clamp(-MAX_STEP, MAX_STEP);
     Some(match action {
-        "move" => DeckInput::Move(clamp(query_int(query, "x")?), clamp(query_int(query, "y")?)),
+        "move" => {
+            let fine = |v: i32| v.clamp(-MAX_MOVE, MAX_MOVE);
+            DeckInput::Move(fine(query_int(query, "x")?), fine(query_int(query, "y")?))
+        }
         "click" => DeckInput::Click { right: false },
         "right" => DeckInput::Click { right: true },
         "scroll" => DeckInput::Scroll(clamp(query_int(query, "y")?)),
@@ -527,7 +573,8 @@ mod tests {
     #[test]
     fn reads_inputs_and_bounds_moves() {
         assert_eq!(input_of("move", "x=5&y=-3"), Some(DeckInput::Move(5, -3)));
-        assert_eq!(input_of("move", "x=9999&y=0"), Some(DeckInput::Move(MAX_STEP, 0)));
+        assert_eq!(input_of("move", "x=99999&y=0"), Some(DeckInput::Move(MAX_MOVE, 0)));
+        assert_eq!(input_of("scroll", "y=9999"), Some(DeckInput::Scroll(MAX_STEP)));
         assert_eq!(input_of("move", "x=1"), None);
         assert_eq!(input_of("right", ""), Some(DeckInput::Click { right: true }));
         assert_eq!(input_of("scroll", "y=-40"), Some(DeckInput::Scroll(-40)));

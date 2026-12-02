@@ -340,6 +340,15 @@ fn on_copy(app: &AppHandle, content: ClipContent) {
     }
 }
 
+/// Text sent from the phone: on the PC's clipboard, and in the notch's
+/// Clipboard tab with a peek (the watcher skips the app's own writes).
+pub fn from_phone(app: &AppHandle, text: String) -> Result<(), String> {
+    let content = ClipContent::Text(text);
+    platform::write_clipboard(&content)?;
+    on_copy(app, content);
+    Ok(())
+}
+
 /// Forgets the whole history, pinned items too.
 pub fn clear_all(app: &AppHandle) {
     history().entries.clear();

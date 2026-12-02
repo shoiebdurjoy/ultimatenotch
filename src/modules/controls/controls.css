@@ -371,3 +371,181 @@
   flex: 1;
   min-width: 0;
 }
+
+/* ---- Control Center finish ----------------------------------------------
+   One radius family (16 for tiles, 14 for chips and sliders), a soft top
+   highlight on every surface, and a springy press: only transform and
+   colours animate, so it stays on the compositor. */
+
+.ctl {
+  --ctl-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ctl-surface: rgba(255, 255, 255, 0.075);
+  --ctl-surface-hover: rgba(255, 255, 255, 0.11);
+  --ctl-edge: inset 0 0.5px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 0.5px rgba(255, 255, 255, 0.05);
+}
+
+.ctl-toggle,
+.ctl-chip,
+.ctl-current,
+.ctl-output,
+.ctl-pill {
+  box-shadow: var(--ctl-edge);
+  /* Presses on motion buttons are Framer springs: no CSS transform here. */
+  transition:
+    background-color 220ms ease,
+    color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.ctl-pill {
+  transition:
+    transform 380ms var(--ctl-spring),
+    background-color 220ms ease,
+    color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.ctl-toggle,
+.ctl-current {
+  background: rgba(10, 10, 12, 0.78);
+}
+
+.ctl-toggle:hover,
+.ctl-current:hover,
+.ctl-current--open {
+  background: rgba(24, 24, 28, 0.85);
+}
+
+.ctl-current {
+  height: 34px;
+  border-radius: 14px;
+  corner-shape: squircle;
+}
+
+/* Chips: an icon in its own bubble, filled with the chip's colour when on. */
+.ctl-chip {
+  height: 40px;
+  border-radius: 14px;
+  background: var(--ctl-surface);
+  font-weight: 600;
+}
+
+.ctl-chip:hover {
+  background: var(--ctl-surface-hover);
+}
+
+.ctl-chip svg {
+  flex: none;
+  box-sizing: content-box;
+  padding: 4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  transition: background-color 220ms ease, color 220ms ease, transform 380ms var(--ctl-spring);
+}
+
+.ctl-chip:active:not(:disabled) svg {
+  transform: scale(0.9);
+}
+
+.ctl-chip--alert {
+  background: rgba(255, 69, 58, 0.18);
+  color: #ff7a72;
+}
+.ctl-chip--alert svg {
+  background: #ff453a;
+  color: #fff;
+}
+
+.ctl-chip--warm {
+  background: rgba(255, 159, 10, 0.18);
+  color: #ffbd5a;
+}
+.ctl-chip--warm svg {
+  background: #ff9f0a;
+  color: #fff;
+}
+
+.ctl-chip--perf {
+  background: rgba(10, 132, 255, 0.2);
+  color: #7cc0ff;
+}
+.ctl-chip--perf svg {
+  background: #0a84ff;
+  color: #fff;
+}
+
+.ctl-chip--eco {
+  background: rgba(48, 209, 88, 0.17);
+  color: #6be38b;
+}
+.ctl-chip--eco svg {
+  background: #30d158;
+  color: #fff;
+}
+
+/* Sliders: a lit fill with a soft leading edge, eased like a spring. */
+.ctl-pill {
+  height: 38px;
+  border-radius: 14px;
+  background: var(--ctl-surface);
+}
+
+.ctl-pill--big {
+  height: 42px;
+  border-radius: 16px;
+}
+
+.ctl-pill-fill {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.24));
+  box-shadow: 1px 0 0 rgba(255, 255, 255, 0.28);
+  transition: width 420ms var(--ctl-spring);
+}
+
+.ctl-pill--big .ctl-pill-fill {
+  background: linear-gradient(90deg, #ececf0, #fff);
+  box-shadow: 0 0 18px rgba(255, 255, 255, 0.18);
+}
+
+.ctl-pill--drag {
+  transform: scale(1.02);
+}
+
+.ctl-pill-icon {
+  border-radius: 9px;
+}
+
+.ctl-pill-value {
+  min-width: 26px;
+  text-align: right;
+}
+
+/* App rows and outputs line up with the sliders. */
+.ctl-list {
+  max-height: calc(2 * 38px + 1 * 6px);
+}
+
+.ctl-output {
+  height: 38px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.ctl-output--on {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.ctl-app-icon {
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ctl-toggle,
+  .ctl-chip,
+  .ctl-current,
+  .ctl-output,
+  .ctl-pill,
+  .ctl-pill-fill,
+  .ctl-chip svg {
+    transition-duration: 0ms;
+  }
+}

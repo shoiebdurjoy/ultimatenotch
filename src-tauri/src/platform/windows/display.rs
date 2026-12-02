@@ -269,12 +269,76 @@ pub fn deck_type(text: &str) {
     unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
 }
 
+/// Physical pixels for one pad point on a monitor of this size and DPI:
+/// the DPI keeps a point the same size on every screen, and a larger
+/// screen (in logical pixels) gets a little more reach, so crossing a 4K
+/// or ultrawide display takes about the same swipe as a 1080p one.
+pub fn pixels_per_point(width: i32, height: i32, dpi: u32) -> f64 {
+    let dpi = f64::from(dpi.clamp(48, 480)) / 96.0;
+    let logical = (f64::from(width.max(1)) / dpi) * (f64::from(height.max(1)) / dpi);
+    let reach = (logical / (1920.0 * 1080.0)).sqrt().clamp(0.8, 1.6);
+    dpi * reach
+}
+
+/// The effective DPI of a monitor (Windows 8.1+, loaded at run time).
+fn monitor_dpi(monitor: HMONITOR) -> Option<u32> {
+    type GetDpi = unsafe extern "system" fn(HMONITOR, i32, *mut u32, *mut u32) -> i32;
+    static FUNC: std::sync::OnceLock<Option<GetDpi>> = std::sync::OnceLock::new();
+    // SAFETY: shcore is a system DLL, loaded once; a missing symbol gives
+    // None, and the symbol has the documented GetDpiForMonitor signature.
+    let f = (*FUNC.get_or_init(|| unsafe {
+        let p = GetProcAddress(LoadLibraryW(w!("shcore.dll")).ok()?, s!("GetDpiForMonitor"))?;
+        Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, GetDpi>(p))
+    }))?;
+    // SAFETY: plain out-parameters.
+    unsafe {
+        let (mut x, mut y) = (0u32, 0u32);
+        (f(monitor, 0, &mut x, &mut y) == 0 && x > 0).then_some(x)
+    }
+}
+
+/// Moves the pointer by a phone-pad step, given in sixteenths of a point.
+/// It sets the position itself (no Windows pointer acceleration on top of
+/// the phone's own curve), scales the step to the monitor under the
+/// pointer, so it crosses monitors of different sizes evenly, and keeps
+/// the sub-pixel rest for the next step, so slow moves stay smooth.
+fn glide(dx: i32, dy: i32) {
+    use std::sync::Mutex;
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
+    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
+    static REST: Mutex<(f64, f64)> = Mutex::new((0.0, 0.0));
+    let mut at = POINT::default();
+    // SAFETY: plain out-parameters; the monitor handle needs no release.
+    let (monitor, rect) = unsafe {
+        if GetCursorPos(&mut at).is_err() {
+            return;
+        }
+        let monitor = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            info.rcMonitor = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        }
+        (monitor, info.rcMonitor)
+    };
+    let scale = pixels_per_point(rect.right - rect.left, rect.bottom - rect.top, monitor_dpi(monitor).unwrap_or(96));
+    let mut rest = REST.lock().unwrap_or_else(|e| e.into_inner());
+    let fx = rest.0 + f64::from(dx) / 16.0 * scale;
+    let fy = rest.1 + f64::from(dy) / 16.0 * scale;
+    let (sx, sy) = (fx.trunc(), fy.trunc());
+    *rest = (fx - sx, fy - sy);
+    if sx != 0.0 || sy != 0.0 {
+        // SAFETY: Windows clamps the position to the desktop.
+        let _ = unsafe { SetCursorPos(at.x + sx as i32, at.y + sy as i32) };
+    }
+}
+
 /// Plays a phone Deck input: a pointer move, a click, a scroll, a media key.
 pub fn deck_input(input: crate::deck::DeckInput) {
     use crate::deck::DeckInput;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN,
-        MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+        MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
         MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_MEDIA_NEXT_TRACK,
         VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
     };
@@ -298,7 +362,10 @@ pub fn deck_input(input: crate::deck::DeckInput) {
     };
     let press = |vk| vec![key(vk, false), key(vk, true)];
     let inputs: Vec<INPUT> = match input {
-        DeckInput::Move(dx, dy) => vec![mouse(dx, dy, 0, MOUSEEVENTF_MOVE)],
+        DeckInput::Move(dx, dy) => {
+            glide(dx, dy);
+            return;
+        }
         DeckInput::Click { right: false } => vec![mouse(0, 0, 0, MOUSEEVENTF_LEFTDOWN), mouse(0, 0, 0, MOUSEEVENTF_LEFTUP)],
         DeckInput::Click { right: true } => vec![mouse(0, 0, 0, MOUSEEVENTF_RIGHTDOWN), mouse(0, 0, 0, MOUSEEVENTF_RIGHTUP)],
         DeckInput::Scroll(dy) => vec![mouse(0, 0, dy, MOUSEEVENTF_WHEEL)],
@@ -456,6 +523,17 @@ mod tests {
         let warm = warm_ramp(100);
         assert_eq!(warm[0][255], 65535, "red stays");
         assert!(warm[2][255] < warm[1][255], "blue drops most");
+    }
+
+    #[test]
+    fn a_point_is_bigger_on_dense_and_larger_screens() {
+        let hd = super::pixels_per_point(1920, 1080, 96);
+        assert!((hd - 1.0).abs() < 1e-9);
+        // A 4K panel at 150%: denser and a little larger.
+        assert!(super::pixels_per_point(3840, 2160, 144) > 1.5);
+        // A small laptop never drops below most of a point.
+        assert!(super::pixels_per_point(1280, 720, 96) >= 0.8);
+        assert!(super::pixels_per_point(0, 0, 0) > 0.0);
     }
 
     #[test]
