@@ -95,12 +95,20 @@ windows = { version = "0.62", features = [
 	"Win32_UI_ColorSystem",
 	"Win32_UI_Shell",
 	"Win32_UI_WindowsAndMessaging",
+	"Win32_System_WinRT_Composition",
+	"Win32_System_WinRT",
+	"UI_Composition_Desktop",
+	"UI_Composition",
+	"System",
+	"Foundation_Numerics",
 ] }
 # Same version as wry's, for the WebView2 failure events.
 webview2-com = "0.39"
 # Needed by the `implement` macro (COM callbacks) and WinRT collections.
 windows-core = "0.62"
 windows-collections = "0.3"
+# Vectors for the composition engine (liquid glass).
+windows-numerics = "0.3"
 
 [profile.release]
 codegen-units = 1

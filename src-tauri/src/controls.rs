@@ -205,6 +205,13 @@ fn build(raw: RawControls) -> Controls {
     }
 }
 
+/// An icon URL for any program (the dock's running apps), and its key.
+pub fn app_icon_url(path: &Path) -> (String, String) {
+    let key = key_of(path);
+    APPS.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone(), path.to_path_buf());
+    (protocol::url(APP_ICON_SCHEME, &key), key)
+}
+
 fn app_path(key: &str) -> Result<PathBuf, String> {
     APPS.lock()
         .unwrap_or_else(|e| e.into_inner())

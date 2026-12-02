@@ -179,6 +179,17 @@ pub fn set_island_glass(window: &WebviewWindow, on: bool) {
     }
 }
 
+/// Makes a window layered, so a region keeps its transparent pixels clear
+/// (the dock: only its pill takes clicks).
+pub fn make_layered(window: &WebviewWindow) {
+    let Some(hwnd) = hwnd(window) else { return };
+    // SAFETY: a live window of this process.
+    unsafe {
+        let current = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (current | WS_EX_LAYERED.0 | WS_EX_TOOLWINDOW.0) as isize);
+    }
+}
+
 /// The glass under the island's shape now (physical window pixels).
 pub fn place_island_glass(window: &WebviewWindow, x: i32, y: i32, width: i32, height: i32, radius: i32) {
     if let Some(island) = hwnd(window) {

@@ -333,3 +333,19 @@ pub fn deck_type(_text: &str) {}
 pub fn place_island_glass(_w: &tauri::WebviewWindow, _x: i32, _y: i32, _width: i32, _height: i32, _radius: i32) {}
 
 pub fn place_dock_glass(_w: &tauri::WebviewWindow, _x: i32, _y: i32, _width: i32, _height: i32, _radius: i32) {}
+
+pub struct AppWindow {
+    pub id: isize,
+    pub exe: std::path::PathBuf,
+    pub active: bool,
+}
+
+pub fn app_windows() -> Vec<AppWindow> {
+    Vec::new()
+}
+
+pub fn focus_or_minimize(_id: isize) -> Result<(), String> {
+    Err("not supported".into())
+}
+
+pub fn make_layered(_window: &tauri::WebviewWindow) {}

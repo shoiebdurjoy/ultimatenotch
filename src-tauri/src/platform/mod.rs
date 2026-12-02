@@ -33,6 +33,7 @@ pub use linux::{
     on_mic_hotkey, set_mic_hotkey, brightness, set_brightness, warmth, set_warmth, power_mode,
     set_power_mode, round_window, deck_input, attach_to_desktop, desktop_covered,
     open_start_menu, set_taskbar_autohide, taskbar_autohide, set_island_glass, deck_type, place_island_glass, place_dock_glass,
+    app_windows, focus_or_minimize, make_layered,
 };
 #[cfg(target_os = "macos")]
 pub use macos::{
@@ -53,6 +54,7 @@ pub use macos::{
     on_mic_hotkey, set_mic_hotkey, brightness, set_brightness, warmth, set_warmth, power_mode,
     set_power_mode, round_window, deck_input, attach_to_desktop, desktop_covered,
     open_start_menu, set_taskbar_autohide, taskbar_autohide, set_island_glass, deck_type, place_island_glass, place_dock_glass,
+    app_windows, focus_or_minimize, make_layered,
 };
 #[cfg(target_os = "windows")]
 pub use windows::{
@@ -73,6 +75,7 @@ pub use windows::{
     on_mic_hotkey, set_mic_hotkey, brightness, set_brightness, warmth, set_warmth, power_mode,
     set_power_mode, round_window, deck_input, attach_to_desktop, desktop_covered,
     open_start_menu, set_taskbar_autohide, taskbar_autohide, set_island_glass, deck_type, place_island_glass, place_dock_glass,
+    app_windows, focus_or_minimize, make_layered,
 };
 
 /// The app in front: its program's name ("Code", "chrome") and window title.

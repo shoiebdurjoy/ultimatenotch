@@ -1,29 +1,61 @@
-//! Liquid glass: a small window of its own, just under the island, that
-//! Windows fills with acrylic (the blur the Start menu uses). It is not
-//! layered, so its region clips the blur exactly: the island's transparent
-//! window could not, its blur spilled over the whole window. The interface
-//! sends the island's shape as it animates, and the backdrop follows it.
-//! It never takes clicks or the keyboard.
+//! Liquid glass: Windows' own blur of what is behind (the host backdrop,
+//! as acrylic uses), drawn by the composition engine in a window of its
+//! own just under the island, and clipped to the island's shape with an
+//! anti-aliased rounded rectangle of any radius. A window region or
+//! Windows' fixed 8 px corners could not match the island's curve; this
+//! clip is the same shape, sent as the island animates.
+//!
+//! The window has no redirection surface: outside the clip it is fully
+//! transparent, and it never takes clicks or the keyboard. Everything runs
+//! on the GPU; nothing is captured, so screenshots and recordings see the
+//! island as you do.
 
+use std::cell::RefCell;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicIsize, Ordering};
 
+use windows_numerics::{Vector2, Vector3};
+use windows::UI::Composition::Desktop::DesktopWindowTarget;
+use windows::UI::Composition::{CompositionRoundedRectangleGeometry, Compositor, SpriteVisual};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
+use windows::Win32::System::WinRT::{
+    CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetWindowRect, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SetWindowPos, ShowWindow, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    SetWindowPos, ShowWindow, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
-use windows::core::{s, w};
+use windows::core::{Interface, s, w};
 
-static BACKDROPS: [AtomicIsize; 2] = [AtomicIsize::new(0), AtomicIsize::new(0)];
+/// Lets a window sample the blurred host backdrop.
+const DWMWA_USE_HOSTBACKDROPBRUSH: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(17);
+
+struct Layer {
+    hwnd: HWND,
+    _target: DesktopWindowTarget,
+    visual: SpriteVisual,
+    shape: CompositionRoundedRectangleGeometry,
+}
+
+struct Glass {
+    compositor: Compositor,
+    layers: [Option<Layer>; 2],
+}
+
+thread_local! {
+    // Composition objects belong to the thread that made them (the main one).
+    static GLASS: RefCell<Option<Glass>> = const { RefCell::new(None) };
+}
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     // SAFETY: the default handling for a window that draws nothing itself.
     unsafe { DefWindowProcW(hwnd, msg, w, l) }
 }
 
-/// Acrylic on a window, tinted dark enough for white text on any wallpaper.
+/// Removes the acrylic accent an earlier version put on a window.
 pub fn acrylic(hwnd: HWND, on: bool) {
     #[repr(C)]
     struct Accent {
@@ -44,26 +76,38 @@ pub fn acrylic(hwnd: HWND, on: bool) {
         let Ok(user32) = GetModuleHandleW(w!("user32.dll")) else { return };
         let Some(f) = GetProcAddress(user32, s!("SetWindowCompositionAttribute")) else { return };
         let set: SetComposition = std::mem::transmute(f);
-        let mut accent = Accent { state: if on { 4 } else { 0 }, flags: 0, color: 0x2218_1614, animation: 0 };
+        let mut accent = Accent { state: if on { 4 } else { 0 }, flags: 0, color: 0, animation: 0 };
         let mut data = Data { attribute: 19, data: (&raw mut accent).cast(), size: size_of::<Accent>() };
         set(hwnd, &mut data);
     }
 }
 
-fn backdrop(slot: usize) -> Option<HWND> {
-    let raw = BACKDROPS[slot].load(Ordering::Relaxed);
-    if raw != 0 {
-        return Some(HWND(raw as *mut c_void));
+fn compositor() -> windows::core::Result<Compositor> {
+    // A dispatcher queue for this thread, once; already there is fine.
+    let options = DispatcherQueueOptions {
+        dwSize: size_of::<DispatcherQueueOptions>() as u32,
+        threadType: DQTYPE_THREAD_CURRENT,
+        apartmentType: DQTAT_COM_NONE,
+    };
+    // SAFETY: plain creation; the controller is kept for the thread's life
+    // (the app's main thread).
+    if let Ok(controller) = unsafe { CreateDispatcherQueueController(options) } {
+        std::mem::forget(controller);
     }
-    // SAFETY: a plain popup of our own class; it lives as long as the app.
+    Compositor::new()
+}
+
+fn new_layer(compositor: &Compositor) -> windows::core::Result<Layer> {
+    // SAFETY: a plain popup of our own class, then the composition target
+    // on it; it lives as long as the app.
     unsafe {
-        let instance = GetModuleHandleW(None).ok()?;
-        let class = w!("UltimateNotchBackdrop");
+        let instance = GetModuleHandleW(None)?;
+        let class = w!("UltimateNotchGlass");
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: instance.into(), lpszClassName: class, ..Default::default() };
         // Registered once; a second call just fails, harmlessly.
         RegisterClassW(&wc);
         let hwnd = CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOPMOST,
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
             class,
             w!("Ultimate Notch glass"),
             WS_POPUP,
@@ -75,67 +119,81 @@ fn backdrop(slot: usize) -> Option<HWND> {
             None,
             Some(instance.into()),
             None,
-        )
-        .ok()?;
-        acrylic(hwnd, true);
-        BACKDROPS[slot].store(hwnd.0 as isize, Ordering::Relaxed);
-        Some(hwnd)
+        )?;
+        let on: i32 = 1;
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, (&raw const on).cast(), size_of::<i32>() as u32);
+        let interop: ICompositorDesktopInterop = compositor.cast()?;
+        let target = interop.CreateDesktopWindowTarget(hwnd, false)?;
+        let visual = compositor.CreateSpriteVisual()?;
+        visual.SetBrush(&compositor.CreateHostBackdropBrush()?)?;
+        let shape = compositor.CreateRoundedRectangleGeometry()?;
+        visual.SetClip(&compositor.CreateGeometricClipWithGeometry(&shape)?)?;
+        target.SetRoot(&visual)?;
+        Ok(Layer { hwnd, _target: target, visual, shape })
     }
 }
 
-/// Puts the glass under the island's shape: `x, y, width, height` in the
-/// island window's physical pixels, `radius` its lower corners. A zero
+/// Puts the glass under a shape: `x, y, width, height` in `owner`'s
+/// physical window pixels, `radius` its corners. `round_top` false: the
+/// top corners are square (the island against the screen's edge). A zero
 /// size hides it.
 #[allow(clippy::too_many_arguments)]
-pub fn place_backdrop(slot: usize, island: HWND, x: i32, y: i32, width: i32, height: i32, radius: i32, round_top: bool) {
-    let Some(hwnd) = backdrop(slot) else { return };
-    // SAFETY: windows of this process; regions are handed to the system.
-    unsafe {
-        if width <= 0 || height <= 0 {
-            let _ = ShowWindow(hwnd, SW_HIDE);
-            return;
+pub fn place_backdrop(slot: usize, owner: HWND, x: i32, y: i32, width: i32, height: i32, radius: i32, round_top: bool) {
+    GLASS.with(|cell| {
+        let mut glass = cell.borrow_mut();
+        if glass.is_none() {
+            match compositor() {
+                Ok(compositor) => *glass = Some(Glass { compositor, layers: [None, None] }),
+                Err(e) => {
+                    log::warn!("liquid glass unavailable: {e}");
+                    return;
+                }
+            }
         }
-        let mut origin = RECT::default();
-        if GetWindowRect(island, &mut origin).is_err() {
-            return;
+        let Some(glass) = glass.as_mut() else { return };
+        if glass.layers[slot].is_none() {
+            match new_layer(&glass.compositor) {
+                Ok(layer) => glass.layers[slot] = Some(layer),
+                Err(e) => {
+                    log::warn!("could not make the glass layer: {e}");
+                    return;
+                }
+            }
         }
-        // Windows ignores a window's region for its blur, but clips the
-        // blur to its own rounded corners (Windows 11). So the layer is
-        // rounded by Windows and tucked inside the island's edge, where the
-        // island's wider curve hides its corners; above the screen's top
-        // edge for the island, whose top is square.
-        // Windows rounds 8 px; the island curves wider. Along the diagonal
-        // the two curves part by (r - 8)(1 - 1/sqrt 2): an inset of about
-        // 15% of the island's radius keeps the blur's corner inside its
-        // curve, with a band too thin to see.
-        let inset = (f64::from(radius) * 0.15).round() as i32;
-        let (bx, by, bw, bh) = if round_top {
-            (x + inset, y + inset, width - 2 * inset, height - 2 * inset)
-        } else {
-            (x + inset, y - 12, width - 2 * inset, height + 12 - inset)
-        };
-        if bw <= 0 || bh <= 0 {
-            let _ = ShowWindow(hwnd, SW_HIDE);
-            return;
+        let Some(layer) = glass.layers[slot].as_ref() else { return };
+        // SAFETY: windows of this process.
+        unsafe {
+            if width <= 0 || height <= 0 {
+                let _ = ShowWindow(layer.hwnd, SW_HIDE);
+                return;
+            }
+            let mut origin = RECT::default();
+            if GetWindowRect(owner, &mut origin).is_err() {
+                return;
+            }
+            // The layer covers its owner's window; the shape is drawn inside.
+            let (ww, wh) = (origin.right - origin.left, origin.bottom - origin.top);
+            let _ = SetWindowPos(layer.hwnd, Some(owner), origin.left, origin.top, ww, wh, SWP_NOACTIVATE);
+            let _ = ShowWindow(layer.hwnd, SW_SHOWNOACTIVATE);
         }
-        let pref = windows::Win32::Graphics::Dwm::DWMWCP_ROUND;
-        let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
-            hwnd,
-            windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE,
-            (&raw const pref).cast(),
-            size_of_val(&pref) as u32,
-        );
-        let (x, y, width, height) = (bx, by, bw, bh);
-        // Just under the island in the z-order: above everything else.
-        let _ = SetWindowPos(hwnd, Some(island), origin.left + x, origin.top + y, width, height, SWP_NOACTIVATE);
-        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-    }
+        let r = radius.clamp(0, height.min(width) / 2) as f32;
+        // Square top: the shape starts a radius above, where the window ends.
+        let (sy, sh) = if round_top { (y as f32, height as f32) } else { (y as f32 - r, height as f32 + r) };
+        let _ = layer.visual.SetSize(Vector2 { X: 4000.0, Y: 4000.0 });
+        let _ = layer.visual.SetOffset(Vector3 { X: 0.0, Y: 0.0, Z: 0.0 });
+        let _ = layer.shape.SetOffset(Vector2 { X: x as f32, Y: sy });
+        let _ = layer.shape.SetSize(Vector2 { X: width as f32, Y: sh });
+        let _ = layer.shape.SetCornerRadius(Vector2 { X: r, Y: r });
+    });
 }
 
 pub fn hide_backdrop(slot: usize) {
-    let raw = BACKDROPS[slot].load(Ordering::Relaxed);
-    if raw != 0 {
-        // SAFETY: our own window.
-        let _ = unsafe { ShowWindow(HWND(raw as *mut c_void), SW_HIDE) };
-    }
+    GLASS.with(|cell| {
+        if let Some(glass) = cell.borrow().as_ref()
+            && let Some(layer) = glass.layers[slot].as_ref()
+        {
+            // SAFETY: our own window.
+            let _ = unsafe { ShowWindow(layer.hwnd, SW_HIDE) };
+        }
+    });
 }

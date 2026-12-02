@@ -11,8 +11,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub const LABEL: &str = "dock";
-const WIDTH: f64 = 600.0;
-const HEIGHT: f64 = 60.0;
+/// Room for many apps, and above the pill for icons as they magnify; only
+/// the pill (and that room above it) takes clicks: the window's region.
+const WIDTH: f64 = 1200.0;
+const HEIGHT: f64 = 120.0;
 /// Room under the pill, so it floats above the screen's edge.
 const BOTTOM: f64 = 6.0;
 
@@ -64,6 +66,7 @@ pub fn dock_set(app: AppHandle, on: bool, hide_taskbar: bool) -> Result<(), Stri
         .build()
         .map_err(|e| e.to_string())?;
     window.set_position(at).map_err(|e| e.to_string())?;
+    crate::platform::make_layered(&window);
     window.show().map_err(|e| e.to_string())
 }
 
@@ -92,4 +95,55 @@ pub fn restore(app: &AppHandle) {
 /// On quit: Windows' taskbar as it was.
 pub fn on_exit() {
     restore_taskbar();
+}
+
+/// Mirrors `DockWindow` in `src/dock/Dock.tsx`.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockWindow {
+    pub id: i64,
+    /// The program's name ("chrome"), to match it with a pinned app.
+    pub exe: String,
+    /// Stable per program: windows of one app share it.
+    pub app: String,
+    pub icon: String,
+    pub active: bool,
+}
+
+/// The app windows open now (as Alt+Tab lists them).
+#[tauri::command]
+pub async fn dock_windows() -> Vec<DockWindow> {
+    crate::platform::app_windows()
+        .into_iter()
+        .map(|w| {
+            let (icon, app) = crate::controls::app_icon_url(&w.exe);
+            DockWindow {
+                id: w.id as i64,
+                exe: w.exe.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default(),
+                app,
+                icon,
+                active: w.active,
+            }
+        })
+        .collect()
+}
+
+/// Brings a window forward, or minimizes it when it is in front.
+#[tauri::command]
+pub fn dock_focus(id: i64) -> Result<(), String> {
+    crate::platform::focus_or_minimize(id as isize)
+}
+
+/// Only the pill takes clicks (and the room above it, for magnified icons).
+#[tauri::command]
+pub fn dock_region(window: tauri::WebviewWindow, x: f64, y: f64, width: f64, height: f64) {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let lift = 44.0;
+    let rect = crate::island::geometry::PhysRect {
+        x: (x * scale).round() as i32,
+        y: ((y - lift).max(0.0) * scale).round() as i32,
+        width: (width * scale).round() as i32,
+        height: ((height + lift) * scale).round() as i32,
+    };
+    crate::platform::set_island_region(&window, &[rect]);
 }

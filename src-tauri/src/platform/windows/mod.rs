@@ -5,6 +5,7 @@ mod agent_pipe;
 mod agent_window;
 mod autostart;
 mod backdrop;
+mod windows_list;
 mod bluetooth;
 mod clipboard;
 mod controls;
@@ -42,11 +43,12 @@ pub use controls::{
     set_master_volume, set_radio,
 };
 pub use crash::install_crash_logger;
+pub use windows_list::{app_windows, focus_or_minimize};
 pub use display::{deck_type, open_start_menu, set_taskbar_autohide, taskbar_autohide, attach_to_desktop, desktop_covered, deck_input, round_window, brightness, power_mode, set_brightness, set_power_mode, set_warmth, warmth};
 pub use file_drop::watch_file_drops;
 pub use island::reassert_topmost as raise_island;
 pub use island::{
-    pointer, prepare_island_window, set_island_click_through, place_dock_glass, place_island_glass, set_island_glass, set_island_region, show_island_window,
+    pointer, prepare_island_window, set_island_click_through, make_layered, place_dock_glass, place_island_glass, set_island_glass, set_island_region, show_island_window,
 };
 pub use language::system_prefers_french;
 pub use launcher::{
