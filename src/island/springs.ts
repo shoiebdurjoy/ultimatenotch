@@ -21,10 +21,12 @@ const spring = (stiffness: number, damping: number, mass?: number): Spring => ({
 });
 
 export const SPRINGS = {
-  widthOpen: spring(400, 31),
+  // Opening: a soft, liquid overshoot (damping about 0.68 of critical),
+  // as the Dynamic Island grows. Closing: settles without a bounce.
+  widthOpen: spring(380, 26.5),
   widthClose: spring(400, 40),
-  heightOpen: spring(450, 29),
-  heightClose: spring(450, 40),
+  heightOpen: spring(420, 28),
+  heightClose: spring(450, 41),
   radius: spring(1000, 40),
   y: spring(550, 45, 0.8),
 } as const;
@@ -34,9 +36,11 @@ export const DURATIONS = {
   /** The flares fading in when the birth bubble meets the edge. */
   flares: 0.3,
   fill: 0.3,
-  contentIn: 0.22,
-  contentInDelay: 0.06,
-  contentOut: 0.09,
+  // Content follows its container: in a beat after the shape moves,
+  // unblurring as it fades; out quickly, before the shape shrinks over it.
+  contentIn: 0.28,
+  contentInDelay: 0.08,
+  contentOut: 0.1,
 } as const;
 
 /** The birth bubble meets the screen edge this long after it starts rising. */
