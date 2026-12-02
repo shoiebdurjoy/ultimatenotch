@@ -13,7 +13,7 @@
 use std::cell::RefCell;
 use std::ffi::c_void;
 
-use windows_numerics::{Vector2, Vector3};
+use windows_numerics::Vector2;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::{CompositionRoundedRectangleGeometry, Compositor, SpriteVisual};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -35,6 +35,8 @@ const DWMWA_USE_HOSTBACKDROPBRUSH: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(17);
 
 struct Layer {
     hwnd: HWND,
+    /// Where the window was put last (None: hidden).
+    placed: std::cell::Cell<Option<(i32, i32, i32, i32)>>,
     _target: DesktopWindowTarget,
     visual: SpriteVisual,
     shape: CompositionRoundedRectangleGeometry,
@@ -129,7 +131,7 @@ fn new_layer(compositor: &Compositor) -> windows::core::Result<Layer> {
         let shape = compositor.CreateRoundedRectangleGeometry()?;
         visual.SetClip(&compositor.CreateGeometricClipWithGeometry(&shape)?)?;
         target.SetRoot(&visual)?;
-        Ok(Layer { hwnd, _target: target, visual, shape })
+        Ok(Layer { hwnd, placed: std::cell::Cell::new(None), _target: target, visual, shape })
     }
 }
 
@@ -164,7 +166,9 @@ pub fn place_backdrop(slot: usize, owner: HWND, x: i32, y: i32, width: i32, heig
         // SAFETY: windows of this process.
         unsafe {
             if width <= 0 || height <= 0 {
-                let _ = ShowWindow(layer.hwnd, SW_HIDE);
+                if layer.placed.take().is_some() {
+                    let _ = ShowWindow(layer.hwnd, SW_HIDE);
+                }
                 return;
             }
             let mut origin = RECT::default();
@@ -173,14 +177,18 @@ pub fn place_backdrop(slot: usize, owner: HWND, x: i32, y: i32, width: i32, heig
             }
             // The layer covers its owner's window; the shape is drawn inside.
             let (ww, wh) = (origin.right - origin.left, origin.bottom - origin.top);
-            let _ = SetWindowPos(layer.hwnd, Some(owner), origin.left, origin.top, ww, wh, SWP_NOACTIVATE);
-            let _ = ShowWindow(layer.hwnd, SW_SHOWNOACTIVATE);
+            let at = (origin.left, origin.top, ww, wh);
+            // Moved only when its owner moved; the clip below every frame.
+            if layer.placed.get() != Some(at) {
+                let _ = SetWindowPos(layer.hwnd, Some(owner), at.0, at.1, ww, wh, SWP_NOACTIVATE);
+                let _ = ShowWindow(layer.hwnd, SW_SHOWNOACTIVATE);
+                let _ = layer.visual.SetSize(Vector2 { X: ww as f32, Y: wh as f32 });
+                layer.placed.set(Some(at));
+            }
         }
         let r = radius.clamp(0, height.min(width) / 2) as f32;
         // Square top: the shape starts a radius above, where the window ends.
         let (sy, sh) = if round_top { (y as f32, height as f32) } else { (y as f32 - r, height as f32 + r) };
-        let _ = layer.visual.SetSize(Vector2 { X: 4000.0, Y: 4000.0 });
-        let _ = layer.visual.SetOffset(Vector3 { X: 0.0, Y: 0.0, Z: 0.0 });
         let _ = layer.shape.SetOffset(Vector2 { X: x as f32, Y: sy });
         let _ = layer.shape.SetSize(Vector2 { X: width as f32, Y: sh });
         let _ = layer.shape.SetCornerRadius(Vector2 { X: r, Y: r });
@@ -192,6 +200,7 @@ pub fn hide_backdrop(slot: usize) {
         if let Some(glass) = cell.borrow().as_ref()
             && let Some(layer) = glass.layers[slot].as_ref()
         {
+            layer.placed.set(None);
             // SAFETY: our own window.
             let _ = unsafe { ShowWindow(layer.hwnd, SW_HIDE) };
         }

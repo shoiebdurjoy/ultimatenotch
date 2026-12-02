@@ -310,6 +310,7 @@ export const en: Messages = {
     states: { queued: "Waiting", running: "Downloading", paused: "Paused", done: "Done", failed: "Failed" },
   },
   hub: {
+    dockLooks: { black: "Dock: Black", graphite: "Graphite", glass: "Glass" },
     browser: "Browser downloads · like IDM",
     browserOpen: "Open extension folder",
     browserHint: "chrome://extensions › Developer mode › Load unpacked › this folder",

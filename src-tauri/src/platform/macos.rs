@@ -337,6 +337,7 @@ pub fn place_dock_glass(_w: &tauri::WebviewWindow, _x: i32, _y: i32, _width: i32
 pub struct AppWindow {
     pub id: isize,
     pub exe: std::path::PathBuf,
+    pub title: String,
     pub active: bool,
 }
 
@@ -349,3 +350,7 @@ pub fn focus_or_minimize(_id: isize) -> Result<(), String> {
 }
 
 pub fn make_layered(_window: &tauri::WebviewWindow) {}
+
+pub fn window_icon_png(_id: isize, _size: u32) -> Option<Vec<u8>> {
+    None
+}

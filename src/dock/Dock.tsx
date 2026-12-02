@@ -2,8 +2,8 @@
  * The Dock, like a Mac's: Start, your pinned apps, then the other apps
  * that are open, each with a dot while it runs. A click brings an app
  * forward, or minimizes it when it is already in front; an app that is not
- * open bounces while it starts. Icons magnify as the pointer sweeps over
- * them. The open windows are read every 1.5 s, one cheap Windows call.
+ * open bounces while it starts. Hovering an app lists its windows, as the
+ * taskbar does. The open windows are read every 1.5 s, one cheap Windows call.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
@@ -15,9 +15,6 @@ import "./dock.css";
 
 const spring = { type: "spring", stiffness: 520, damping: 30 } as const;
 const POLL_MS = 1500;
-/** How far magnification reaches, and how much bigger the icon under the pointer gets. */
-const REACH = 110;
-const GROW = 0.55;
 
 /** Mirrors `DockWindow` in `src-tauri/src/dock.rs`. */
 export interface DockWindow {
@@ -25,6 +22,7 @@ export interface DockWindow {
   exe: string;
   app: string;
   icon: string;
+  title: string;
   active: boolean;
 }
 
@@ -37,7 +35,7 @@ const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 export function sameApp(pinnedName: string, exe: string): boolean {
   const name = squash(pinnedName);
   const file = squash(ALIASES[exe] ?? exe);
-  return file.length >= 3 && (name.includes(file) || file.includes(name));
+  return name.length >= 2 && file.length >= 3 && (name.includes(file) || file.includes(name));
 }
 
 /** The apps to show: those named in the settings, in their order. */
@@ -50,13 +48,6 @@ export function pinned(apps: LauncherApp[], names: string[]): LauncherApp[] {
     if (hit && !out.includes(hit)) out.push(hit);
   }
   return out.slice(0, 10);
-}
-
-/** The scale of an icon whose centre is `distance` px from the pointer. */
-export function magnify(distance: number | null): number {
-  if (distance === null) return 1;
-  const t = Math.max(0, 1 - (distance / REACH) ** 2);
-  return 1 + GROW * t;
 }
 
 function useClock(): string {
@@ -75,14 +66,22 @@ function useClock(): string {
 
 function useWindows(): DockWindow[] {
   const [list, setList] = useState<DockWindow[]>([]);
+  const last = useRef("");
   useEffect(() => {
     let live = true;
-    const load = () =>
+    const load = () => {
+      if (document.hidden) return;
       invoke<DockWindow[]>("dock_windows")
         .then((w) => {
-          if (live) setList(w);
+          // Only a real change re-renders the dock.
+          const key = w.map((x) => `${x.id}:${x.active ? 1 : 0}:${x.title}`).join("|");
+          if (live && key !== last.current) {
+            last.current = key;
+            setList(w);
+          }
         })
         .catch(() => {});
+    };
     load();
     const timer = setInterval(load, POLL_MS);
     return () => {
@@ -101,24 +100,33 @@ interface Tile {
   windows: DockWindow[];
 }
 
-function Icon({ tile, pointerX, bouncing, onOpen }: { tile: Tile; pointerX: number | null; bouncing: boolean; onOpen: (tile: Tile) => void }) {
-  const ref = useRef<HTMLButtonElement>(null);
+function Icon({
+  tile,
+  bouncing,
+  onOpen,
+  onHover,
+}: {
+  tile: Tile;
+  bouncing: boolean;
+  onOpen: (tile: Tile) => void;
+  onHover: (tile: Tile | null, el: HTMLElement | null) => void;
+}) {
   const [failed, setFailed] = useState(false);
-  const box = ref.current?.getBoundingClientRect();
-  const centre = box ? box.left + box.width / 2 : null;
-  const scale = magnify(pointerX === null || centre === null ? null : Math.abs(pointerX - centre));
   const running = tile.windows.length > 0;
   const active = tile.windows.some((w) => w.active);
   return (
     <motion.button
-      ref={ref}
       className={`dock-app ${active ? "dock-app--active" : ""}`}
-      title={tile.name}
-      animate={{ scale, y: -(scale - 1) * 22 + (bouncing ? -14 : 0) }}
-      transition={bouncing ? { y: { duration: 0.34, repeat: Infinity, repeatType: "reverse", ease: "easeOut" }, scale: spring } : spring}
+      aria-label={tile.name}
+      animate={{ y: bouncing ? -8 : 0 }}
+      whileHover={{ y: -3 }}
+      whileTap={{ scale: 0.9 }}
+      transition={bouncing ? { y: { duration: 0.34, repeat: Infinity, repeatType: "reverse", ease: "easeOut" } } : spring}
       onClick={() => onOpen(tile)}
+      onMouseEnter={(e) => onHover(tile, e.currentTarget)}
+      onMouseLeave={() => onHover(null, null)}
     >
-      {failed ? <span className="dock-letter">{tile.name.slice(0, 1)}</span> : <img src={tile.icon} alt="" draggable={false} onError={() => setFailed(true)} />}
+      {failed ? <span className="dock-letter">{tile.name.slice(0, 1).toUpperCase()}</span> : <img src={tile.icon} alt="" draggable={false} onError={() => setFailed(true)} />}
       {running && <motion.span className="dock-dot" initial={{ opacity: 0, scale: 0 }} animate={{ opacity: 1, scale: 1 }} />}
     </motion.button>
   );
@@ -127,10 +135,13 @@ function Icon({ tile, pointerX, bouncing, onOpen }: { tile: Tile; pointerX: numb
 export function Dock() {
   const settings = useSettings();
   const names = settings.widgets.dockApps;
-  const theme = settings.general.theme;
+  const theme = settings.widgets.dockTheme;
   const [apps, setApps] = useState<LauncherApp[]>([]);
   const windows = useWindows();
-  const [pointerX, setPointerX] = useState<number | null>(null);
+  // The app under the pointer, and where its window list goes.
+  const [hover, setHover] = useState<{ key: string; x: number } | null>(null);
+  const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const popRef = useRef<HTMLDivElement>(null);
   const [bouncing, setBouncing] = useState<Record<string, number>>({});
   const dockRef = useRef<HTMLDivElement>(null);
   const time = useClock();
@@ -138,7 +149,8 @@ export function Dock() {
   useEffect(() => {
     getLauncherApps().then(setApps).catch(() => {});
   }, []);
-  useGlassShape(theme === "glass", ".dock");
+  // The dock draws its own frosted pill: no glass layer under it.
+  useGlassShape(false, ".dock");
   useEffect(() => {
     document.documentElement.dataset.islandTheme = theme;
   }, [theme]);
@@ -148,7 +160,8 @@ export function Dock() {
     const pins = pinned(apps, names);
     const used = new Set<number>();
     const out: Tile[] = pins.map((p) => {
-      const own = windows.filter((w) => sameApp(p.name, w.exe));
+      // A window belongs to one pin only: the first that claims it.
+      const own = windows.filter((w) => !used.has(w.id) && sameApp(p.name, w.exe));
       own.forEach((w) => used.add(w.id));
       return { key: `pin:${p.key}`, name: p.name, icon: p.icon, pinned: p, windows: own };
     });
@@ -187,18 +200,34 @@ export function Dock() {
     const el = dockRef.current;
     if (!el) return;
     const send = () => {
-      const r = el.getBoundingClientRect();
-      invoke("dock_region", { x: r.left, y: r.top, width: r.width, height: r.height }).catch(() => {});
+      const rects = [el, popRef.current]
+        .filter((n): n is HTMLDivElement => Boolean(n))
+        .map((n) => n.getBoundingClientRect())
+        .map((r) => [r.left, r.top, r.width, r.height]);
+      invoke("dock_region", { rects }).catch(() => {});
     };
     const observer = new ResizeObserver(send);
     observer.observe(el);
+    if (popRef.current) observer.observe(popRef.current);
     const later = setTimeout(send, 600);
     send();
     return () => {
       observer.disconnect();
       clearTimeout(later);
     };
-  }, []);
+  }, [hover]);
+
+  const hovered = hover ? [...tiles.pins, ...tiles.running].find((t) => t.key === hover.key) : undefined;
+  const onHover = (tile: Tile | null, node: HTMLElement | null) => {
+    clearTimeout(hideTimer.current);
+    if (tile && node) {
+      const r = node.getBoundingClientRect();
+      setHover({ key: tile.key, x: r.left + r.width / 2 });
+    } else {
+      // A moment to reach the list above.
+      hideTimer.current = setTimeout(() => setHover(null), 250);
+    }
+  };
 
   const open = (tile: Tile) => {
     if (tile.windows.length > 0) {
@@ -213,15 +242,48 @@ export function Dock() {
     }
   };
 
+  const list = hovered && (
+    <motion.div
+      ref={popRef}
+      key={hovered.key}
+      className="dock-pop"
+      style={{ left: hover?.x ?? 0, x: "-50%" }}
+      initial={{ opacity: 0, y: 6, scale: 0.97 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ type: "spring", stiffness: 600, damping: 38 }}
+      onMouseEnter={() => clearTimeout(hideTimer.current)}
+      onMouseLeave={() => onHover(null, null)}
+    >
+      <div className="dock-pop-head">{hovered.name}</div>
+      {hovered.windows.length === 0 ? (
+        <div className="dock-pop-empty">{"Click to open"}</div>
+      ) : (
+        hovered.windows.slice(0, 8).map((w) => (
+          <button
+            key={w.id}
+            className={`dock-pop-row ${w.active ? "dock-pop-row--on" : ""}`}
+            onClick={() => {
+              invoke("dock_focus", { id: w.id }).catch(() => {});
+              setHover(null);
+            }}
+          >
+            <img src={w.icon} alt="" draggable={false} />
+            <span>{w.title || hovered.name}</span>
+          </button>
+        ))
+      )}
+    </motion.div>
+  );
+
   return (
+    <>
+    {list}
     <motion.div
       ref={dockRef}
       className="dock"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.3 }}
-      onMouseMove={(e) => setPointerX(e.clientX)}
-      onMouseLeave={() => setPointerX(null)}
     >
       <motion.button className="dock-start" title="Start" whileTap={{ scale: 0.9 }} transition={spring} onClick={() => invoke("dock_start_menu").catch(() => {})}>
         <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
@@ -231,15 +293,16 @@ export function Dock() {
       <span className="dock-sep" />
       <div className="dock-apps">
         {tiles.pins.map((t) => (
-          <Icon key={t.key} tile={t} pointerX={pointerX} bouncing={t.key in bouncing} onOpen={open} />
+          <Icon key={t.key} tile={t} bouncing={t.key in bouncing} onOpen={open} onHover={onHover} />
         ))}
         {tiles.running.length > 0 && <span className="dock-sep" />}
         {tiles.running.map((t) => (
-          <Icon key={t.key} tile={t} pointerX={pointerX} bouncing={false} onOpen={open} />
+          <Icon key={t.key} tile={t} bouncing={false} onOpen={open} onHover={onHover} />
         ))}
       </div>
       <span className="dock-sep" />
       <span className="dock-clock">{time}</span>
     </motion.div>
+    </>
   );
 }

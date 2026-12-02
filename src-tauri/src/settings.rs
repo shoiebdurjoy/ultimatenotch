@@ -61,6 +61,17 @@ pub struct Widgets {
     pub hide_taskbar: bool,
     /// The Dock's apps, by name, in order.
     pub dock_apps: Vec<String>,
+    /// The Dock's look, apart from the island's.
+    pub dock_theme: DockTheme,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DockTheme {
+    #[default]
+    Black,
+    Graphite,
+    Glass,
 }
 
 impl Default for Widgets {
@@ -78,6 +89,7 @@ impl Default for Widgets {
             dock_apps: ["File Explorer", "Google Chrome", "Microsoft Edge", "Visual Studio Code", "Claude", "Settings"]
                 .map(String::from)
                 .to_vec(),
+            dock_theme: DockTheme::Black,
         }
     }
 }

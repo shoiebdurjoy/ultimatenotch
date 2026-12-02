@@ -205,11 +205,12 @@ fn build(raw: RawControls) -> Controls {
     }
 }
 
-/// An icon URL for any program (the dock's running apps), and its key.
-pub fn app_icon_url(path: &Path) -> (String, String) {
+/// An icon URL for a window (its own icon, else its program's), and its
+/// program's key, which its windows share.
+pub fn app_icon_url(path: &Path, window: isize) -> (String, String) {
     let key = key_of(path);
-    APPS.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone(), path.to_path_buf());
-    (protocol::url(APP_ICON_SCHEME, &key), key)
+    APPS.lock().unwrap_or_else(|e| e.into_inner()).entry(key.clone()).or_insert_with(|| path.to_path_buf());
+    (protocol::url(APP_ICON_SCHEME, &format!("{key}~{window}")), key)
 }
 
 fn app_path(key: &str) -> Result<PathBuf, String> {
@@ -288,10 +289,19 @@ pub fn reset_warmth() {
 
 /// Serves an app's icon (`/<key>`), read from the shell once per app.
 pub fn serve_icon(path: &str, responder: tauri::UriSchemeResponder) {
-    let key = path.trim_start_matches('/').to_owned();
+    // `/<key>`, or `/<key>~<window>`: a program's icon, read from one of
+    // its windows when it has one; cached once per program.
+    let path = path.trim_start_matches('/');
+    let (key, window) = match path.split_once('~') {
+        Some((k, w)) => (k.to_owned(), Some(w.to_owned())),
+        None => (path.to_owned(), None),
+    };
     std::thread::spawn(move || {
         let png = ICONS.get_or_load(&key, || {
-            platform::file_thumbnail(&app_path(&key).ok()?, ICON_SIZE)
+            window
+                .and_then(|id| id.parse::<isize>().ok())
+                .and_then(|id| platform::window_icon_png(id, 48))
+                .or_else(|| platform::file_thumbnail(&app_path(&key).ok()?, ICON_SIZE))
         });
         let response = match png {
             Some(png) => Response::builder()

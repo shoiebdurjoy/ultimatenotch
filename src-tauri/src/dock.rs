@@ -14,7 +14,7 @@ pub const LABEL: &str = "dock";
 /// Room for many apps, and above the pill for icons as they magnify; only
 /// the pill (and that room above it) takes clicks: the window's region.
 const WIDTH: f64 = 1200.0;
-const HEIGHT: f64 = 120.0;
+const HEIGHT: f64 = 320.0;
 /// Room under the pill, so it floats above the screen's edge.
 const BOTTOM: f64 = 6.0;
 
@@ -107,6 +107,7 @@ pub struct DockWindow {
     /// Stable per program: windows of one app share it.
     pub app: String,
     pub icon: String,
+    pub title: String,
     pub active: bool,
 }
 
@@ -116,12 +117,13 @@ pub async fn dock_windows() -> Vec<DockWindow> {
     crate::platform::app_windows()
         .into_iter()
         .map(|w| {
-            let (icon, app) = crate::controls::app_icon_url(&w.exe);
+            let (icon, app) = crate::controls::app_icon_url(&w.exe, w.id);
             DockWindow {
                 id: w.id as i64,
                 exe: w.exe.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default(),
                 app,
                 icon,
+                title: w.title,
                 active: w.active,
             }
         })
@@ -134,16 +136,16 @@ pub fn dock_focus(id: i64) -> Result<(), String> {
     crate::platform::focus_or_minimize(id as isize)
 }
 
-/// Only the pill takes clicks (and the room above it, for magnified icons).
+/// Only the pill takes clicks, and the window list above it while open:
+/// rectangles in CSS pixels of the dock's window.
 #[tauri::command]
-pub fn dock_region(window: tauri::WebviewWindow, x: f64, y: f64, width: f64, height: f64) {
+pub fn dock_region(window: tauri::WebviewWindow, rects: Vec<[f64; 4]>) {
     let scale = window.scale_factor().unwrap_or(1.0);
-    let lift = 44.0;
-    let rect = crate::island::geometry::PhysRect {
-        x: (x * scale).round() as i32,
-        y: ((y - lift).max(0.0) * scale).round() as i32,
-        width: (width * scale).round() as i32,
-        height: ((height + lift) * scale).round() as i32,
-    };
-    crate::platform::set_island_region(&window, &[rect]);
+    let px = |v: f64| (v * scale).round() as i32;
+    let rects: Vec<_> = rects
+        .iter()
+        .take(4)
+        .map(|[x, y, w, h]| crate::island::geometry::PhysRect { x: px(*x), y: px(*y), width: px(*w), height: px(*h) })
+        .collect();
+    crate::platform::set_island_region(&window, &rects);
 }

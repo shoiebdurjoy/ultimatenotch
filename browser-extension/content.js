@@ -5,6 +5,7 @@
 (() => {
   if (window.top !== window) return;
   let host = null;
+  let shadow = null;
   let media = [];
 
   const size = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n > 0 ? `${Math.round(n / 1024)} KB` : "");
@@ -21,10 +22,11 @@
     if (!host) {
       host = document.createElement("div");
       host.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:2147483647";
-      host.attachShadow({ mode: "open" });
+      // Closed: the page cannot reach inside, nor click it from script.
+      shadow = host.attachShadow({ mode: "closed" });
       document.documentElement.appendChild(host);
     }
-    const root = host.shadowRoot;
+    const root = shadow;
     root.innerHTML = `<style>
       *{box-sizing:border-box;font:13px -apple-system,Segoe UI,system-ui,sans-serif}
       .btn{display:flex;align-items:center;gap:8px;height:40px;padding:0 16px;border:0;border-radius:20px;cursor:pointer;color:#fff;
@@ -51,14 +53,16 @@
       row.querySelector(".name").textContent = nameOf(m.url);
       row.querySelector(".size").textContent = size(m.size);
       row.title = m.url;
-      row.addEventListener("click", () => {
+      row.addEventListener("click", (e) => {
+        if (!e.isTrusted) return;
         chrome.runtime.sendMessage({ download: m.url }, (r) => {
           row.querySelector(".size").textContent = r?.ok ? "✓ sent" : "app closed";
         });
       });
       menu.appendChild(row);
     }
-    root.querySelector(".btn").addEventListener("click", () => {
+    root.querySelector(".btn").addEventListener("click", (e) => {
+      if (!e.isTrusted) return;
       if (media.length === 1) {
         chrome.runtime.sendMessage({ download: media[0].url }, (r) => {
           root.querySelector(".btn").textContent = r?.ok ? "✓ Sent to Ultimate Notch" : "Open Ultimate Notch first";

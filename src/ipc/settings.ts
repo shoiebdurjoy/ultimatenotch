@@ -71,7 +71,7 @@ export interface Settings {
   peeks: { power: boolean; audioDevice: boolean; bluetooth: boolean; capsLock: boolean; volume: boolean; mic: boolean };
   shelf: { keep: boolean };
   /** The Widgets and Web tabs. */
-  widgets: { clocks: string[]; city: { name: string; lat: number; lon: number } | null; sites: { name: string; url: string }[]; twitch: string; youtube: string; obs: { enabled: boolean; port: number; password: string }; wallpaper: string; dock: boolean; hideTaskbar: boolean; dockApps: string[] };
+  widgets: { clocks: string[]; city: { name: string; lat: number; lon: number } | null; sites: { name: string; url: string }[]; twitch: string; youtube: string; obs: { enabled: boolean; port: number; password: string }; wallpaper: string; dock: boolean; hideTaskbar: boolean; dockApps: string[]; dockTheme: "black" | "graphite" | "glass" };
   /** The desktop companion: an orb in the resting pill whose mood follows what happens. */
   companion: { enabled: boolean; nudges: boolean; nudgeMinutes: number; network: boolean; agentReminders: boolean; usageAlerts: boolean; greetings: boolean; summaries: boolean; bedtime: number | null; health: boolean; appCheck: boolean; appCheckMinutes: number; distractions: string[]; nightLight: boolean; pet: PetSettings; weeklySteps: boolean; cpuHigh: number; memoryHigh: number; gpuHigh: number };
 }
@@ -99,7 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clipboard: { enabled: true },
   peeks: { power: true, audioDevice: true, bluetooth: true, capsLock: true, volume: true, mic: true },
   shelf: { keep: false },
-  widgets: { clocks: [], city: null, sites: [], twitch: "", youtube: "", obs: { enabled: false, port: 4455, password: "" }, wallpaper: "", dock: false, hideTaskbar: false, dockApps: ["File Explorer", "Google Chrome", "Microsoft Edge", "Visual Studio Code", "Claude", "Settings"] },
+  widgets: { clocks: [], city: null, sites: [], twitch: "", youtube: "", obs: { enabled: false, port: 4455, password: "" }, wallpaper: "", dock: false, hideTaskbar: false, dockApps: ["File Explorer", "Google Chrome", "Microsoft Edge", "Visual Studio Code", "Claude", "Settings"], dockTheme: "black" },
   companion: { enabled: false, nudges: true, nudgeMinutes: 60, network: true, agentReminders: true, usageAlerts: true, greetings: true, summaries: true, bedtime: null, health: true, appCheck: true, appCheckMinutes: 45, distractions: ["youtube", "instagram", "facebook", "tiktok", "netflix", "reddit"], nightLight: true, pet: { kind: "pup", theme: "cream", name: "Biscuit", pill: "always", persona: "auto", tempo: "normal", speech: true }, weeklySteps: true, cpuHigh: 90, memoryHigh: 90, gpuHigh: 90 },
 };
 

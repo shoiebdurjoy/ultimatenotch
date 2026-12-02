@@ -82,15 +82,30 @@ pub struct Item {
 }
 
 /// Only these headers are passed on from the browser.
-const PASSED: [&str; 4] = ["cookie", "referer", "user-agent", "origin"];
+const PASSED: [&str; 3] = ["cookie", "referer", "user-agent"];
+
+/// The host a link points at, lowercase.
+fn host_of(url: &str) -> Option<String> {
+    tauri::Url::parse(url).ok()?.host_str().map(str::to_ascii_lowercase)
+}
+
+/// Whether the browser's cookies may go with a request to `url`: only to
+/// the site they came from (the `Cookie-Host` the bridge records), and
+/// only over HTTPS. A stream's CDN or another host never sees them.
+pub fn cookie_allowed(url: &str, cookie_host: Option<&str>) -> bool {
+    url.starts_with("https://") && cookie_host.is_some_and(|h| host_of(url).as_deref() == Some(h))
+}
 
 /// A GET with the download's headers.
 fn get(agent: &ureq::Agent, url: &str, headers: &[(String, String)]) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+    let cookie_host = headers.iter().find(|(k, _)| k == "Cookie-Host").map(|(_, v)| v.as_str());
     let mut req = agent.get(url);
     for (k, v) in headers {
-        if PASSED.contains(&k.to_ascii_lowercase().as_str()) {
-            req = req.header(k.as_str(), v.as_str());
+        let name = k.to_ascii_lowercase();
+        if !PASSED.contains(&name.as_str()) || (name == "cookie" && !cookie_allowed(url, cookie_host)) {
+            continue;
         }
+        req = req.header(k.as_str(), v.as_str());
     }
     req
 }
@@ -871,6 +886,14 @@ mod tests {
         assert_eq!(got.len(), single.len());
         assert!(got == single, "bytes differ");
         eprintln!("8 connections: {} MB in {:.2}s, {} ranges", got.len() / 1_000_000, took.as_secs_f64(), job.item().segments.len());
+    }
+
+    #[test]
+    fn cookies_go_only_to_their_own_site_over_https() {
+        assert!(cookie_allowed("https://site.org/file.zip", Some("site.org")));
+        assert!(!cookie_allowed("https://cdn.other.net/seg1.ts", Some("site.org")));
+        assert!(!cookie_allowed("http://site.org/file.zip", Some("site.org")), "never in clear text");
+        assert!(!cookie_allowed("https://site.org/file.zip", None));
     }
 
     #[test]

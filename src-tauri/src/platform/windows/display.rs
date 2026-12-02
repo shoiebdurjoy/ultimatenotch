@@ -387,9 +387,13 @@ pub fn taskbar_autohide() -> bool {
 pub fn set_taskbar_autohide(on: bool) {
     use windows::Win32::Foundation::LPARAM;
     use windows::Win32::UI::Shell::{ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage};
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
     let state = if on { ABS_AUTOHIDE } else { ABS_ALWAYSONTOP };
+    // SAFETY: a lookup by class name.
+    let taskbar = unsafe { FindWindowW(windows::core::w!("Shell_TrayWnd"), None) }.unwrap_or_default();
     let mut data = APPBARDATA {
         cbSize: size_of::<APPBARDATA>() as u32,
+        hWnd: taskbar,
         lParam: LPARAM(state as isize),
         ..Default::default()
     };

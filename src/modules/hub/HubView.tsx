@@ -351,6 +351,23 @@ export function HubView() {
               if (w.dock) setDock(true, !w.hideTaskbar).catch(ignore);
             }}
           />
+          {w.dock && (
+            <div className="hub-seg">
+              {(["black", "graphite", "glass"] as const).map((d) => (
+                <button
+                  key={d}
+                  className={`hub-seg-item ${w.dockTheme === d ? "hub-seg-item--on" : ""}`}
+                  onClick={(e) => {
+                    stop(e);
+                    setW({ dockTheme: d });
+                  }}
+                >
+                  {w.dockTheme === d && <motion.span layoutId="hub-dock-seg" className="hub-seg-bg" transition={spring} />}
+                  <span className="hub-seg-label">{t.dockLooks[d]}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <Chip on={settings.peeks.mic} label={t.micKey} onClick={() => updateSettings((s) => ({ ...s, peeks: { ...s.peeks, mic: !s.peeks.mic } })).catch(ignore)} />
           <Chip on={w.obs.enabled} label={t.obs} title={t.obsHint} onClick={() => setW({ obs: { ...w.obs, enabled: !w.obs.enabled } })} />
         </div>

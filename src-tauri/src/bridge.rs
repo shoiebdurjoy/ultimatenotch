@@ -48,8 +48,12 @@ pub struct AddRequest {
 pub fn headers_of(req: &AddRequest) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let clean = |v: &str| v.replace(['\r', '\n'], " ");
-    if let Some(c) = req.cookies.as_deref().filter(|c| !c.is_empty()) {
+    if let Some(c) = req.cookies.as_deref().filter(|c| !c.is_empty())
+        && let Some(host) = tauri::Url::parse(&req.url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+    {
         out.push(("Cookie".into(), clean(c)));
+        // Where the cookies belong: the engine sends them nowhere else.
+        out.push(("Cookie-Host".into(), host));
     }
     if let Some(r) = req.referrer.as_deref().filter(|r| r.starts_with("http")) {
         out.push(("Referer".into(), clean(r)));
@@ -61,10 +65,17 @@ pub fn headers_of(req: &AddRequest) -> Vec<(String, String)> {
 }
 
 /// Whether a request may use the bridge: our header, and no web page origin.
-pub fn allowed(has_header: bool, origin: Option<&str>) -> bool {
-    has_header
-        && origin.is_none_or(|o| o.starts_with("chrome-extension://") || o.starts_with("moz-extension://") || o == "null")
+pub fn allowed(has_header: bool, origin: Option<&str>, host: Option<&str>) -> bool {
+    // Addressed to this PC by name: a rebound domain name is refused.
+    let local = host.is_some_and(|h| h == format!("127.0.0.1:{PORT}") || h == format!("localhost:{PORT}"));
+    has_header && local && origin.is_none_or(|o| o.starts_with("chrome-extension://") || o.starts_with("moz-extension://"))
 }
+
+/// Connections served at once; more are dropped (the extension retries).
+static OPEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+const MAX_OPEN: usize = 8;
+const MAX_HEADERS: usize = 48;
+const MAX_LINE: u64 = 8192;
 
 fn reply(stream: &mut TcpStream, status: &str, body: &str) {
     let _ = write!(
@@ -75,16 +86,21 @@ fn reply(stream: &mut TcpStream, status: &str, body: &str) {
 }
 
 fn handle(mut stream: TcpStream) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut line = String::new();
-    reader.read_line(&mut line)?;
+    (&mut reader).take(MAX_LINE).read_line(&mut line)?;
     let mut words = line.split_whitespace();
     let (method, target) = (words.next().unwrap_or("").to_owned(), words.next().unwrap_or("").to_owned());
-    let (mut ours, mut origin, mut length) = (false, None, 0usize);
-    loop {
+    let (mut ours, mut origin, mut host, mut length) = (false, None, None, 0usize);
+    for count in 0.. {
+        if count > MAX_HEADERS || std::time::Instant::now() > deadline {
+            reply(&mut stream, "431 Request Header Fields Too Large", "{}");
+            return Ok(());
+        }
         let mut h = String::new();
-        reader.read_line(&mut h)?;
+        (&mut reader).take(MAX_LINE).read_line(&mut h)?;
         if h.trim().is_empty() {
             break;
         }
@@ -92,12 +108,13 @@ fn handle(mut stream: TcpStream) -> std::io::Result<()> {
             match k.trim().to_ascii_lowercase().as_str() {
                 "x-ultimate-notch" => ours = true,
                 "origin" => origin = Some(v.trim().to_owned()),
+                "host" => host = Some(v.trim().to_ascii_lowercase()),
                 "content-length" => length = v.trim().parse().unwrap_or(0),
                 _ => {}
             }
         }
     }
-    if !allowed(ours, origin.as_deref()) {
+    if !allowed(ours, origin.as_deref(), host.as_deref()) {
         reply(&mut stream, "403 Forbidden", "{}");
         return Ok(());
     }
@@ -152,8 +169,13 @@ pub fn start() {
     };
     let _ = std::thread::Builder::new().name("quiera-bridge".into()).spawn(move || {
         for stream in listener.incoming().flatten() {
+            if OPEN.load(std::sync::atomic::Ordering::Relaxed) >= MAX_OPEN {
+                continue;
+            }
+            OPEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             std::thread::spawn(move || {
                 let _ = handle(stream);
+                OPEN.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
             });
         }
     });
@@ -174,10 +196,13 @@ mod tests {
 
     #[test]
     fn only_the_extension_gets_through() {
-        assert!(allowed(true, Some("chrome-extension://abcdef")));
-        assert!(allowed(true, None));
-        assert!(!allowed(false, None), "no header: refused");
-        assert!(!allowed(true, Some("https://evil.example")), "a web page: refused");
+        let host = Some("127.0.0.1:47123");
+        assert!(allowed(true, Some("chrome-extension://abcdef"), host));
+        assert!(allowed(true, None, host));
+        assert!(!allowed(false, None, host), "no header: refused");
+        assert!(!allowed(true, Some("https://evil.example"), host), "a web page: refused");
+        assert!(!allowed(true, Some("null"), host), "a sandboxed page: refused");
+        assert!(!allowed(true, None, Some("evil.example:47123")), "a rebound name: refused");
     }
 
     #[test]
@@ -191,6 +216,7 @@ mod tests {
         };
         let h = headers_of(&req);
         assert_eq!(h[0], ("Cookie".into(), "a=1;  Injected: yes".into()));
-        assert_eq!(h[1].0, "Referer");
+        assert_eq!(h[1], ("Cookie-Host".into(), "x".into()));
+        assert_eq!(h[2].0, "Referer");
     }
 }
