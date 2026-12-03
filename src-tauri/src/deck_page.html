@@ -34,7 +34,9 @@ nav button.on{background:#2c2c32;color:#fff}
 .apps-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
 section{display:none;flex:1;flex-direction:column;gap:10px;min-height:0;overflow:auto}
 section.on{display:flex}
-#pad{flex:1;min-height:240px;border-radius:26px;background:radial-gradient(120% 90% at 50% 0%,#1d1d22,#0c0c0f);box-shadow:inset 0 0 0 1px #ffffff14;touch-action:none;display:grid;place-items:center;color:#ffffff50;font-size:13px;text-align:center;padding:24px;user-select:none;-webkit-user-select:none}
+#pad{flex:1;min-height:180px;border-radius:26px;background:radial-gradient(120% 90% at 50% 0%,#1d1d22,#0c0c0f);box-shadow:inset 0 0 0 1px #ffffff14;touch-action:none;display:grid;place-items:center;color:#ffffff42;font-size:12px;line-height:1.5;text-align:center;padding:18px;user-select:none;-webkit-user-select:none;transition:box-shadow .15s}
+#pad.drag{box-shadow:inset 0 0 0 2px #0a84ff,0 0 24px #0a84ff33;color:#64b5ff}
+#s-pad{overflow:hidden}
 .row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .row4{grid-template-columns:repeat(4,1fr)}
 button{height:52px;border:0;border-radius:16px;background:#1c1c1f;color:#fff;font:inherit;font-size:16px;touch-action:manipulation;transition:transform .12s,background .12s;user-select:none;-webkit-user-select:none}
@@ -106,10 +108,7 @@ footer{text-align:center;color:#ffffff38;font-size:11px}
 <section id="s-pad">
 <div class="pad-bar"><button class="pill-toggle" id="padPeekBtn">👁 Live Screen: Off</button><div style="display:flex;gap:6px"><button id="padRef" style="display:none">↻</button><button id="padFs" style="display:none">⛶ Full</button></div></div>
 <div class="pad-screen" id="padScreen"><img id="padImg" alt="PC screen"></div>
-<div id="pad">{hint}</div>
-<div class="row row4"><button class="small" id="mLeft">Left</button><button class="small" id="mDrag">✊ Drag</button><button class="small" id="mDbl">2× Click</button><button class="small" id="mRight">Right</button></div>
-<div class="row row4"><button class="small" data-k="copy">Copy</button><button class="small" data-k="paste">Paste</button><button class="small" data-k="all">All</button><button class="small" data-k="undo">Undo</button></div>
-<div class="row"><button data-a="prev">⏮</button><button data-a="play">⏯</button><button data-a="next">⏭</button></div>
+<div id="pad">1 finger: move · tap · double-tap &amp; hold to drag<br>2 fingers: scroll · tap for right-click<br>3 fingers: tap copy · swipe desktop / switch / paste</div>
 </section>
 
 <section id="s-keys">
@@ -219,12 +218,6 @@ text.addEventListener("keydown",e=>{if(liveType&&e.key==="Backspace"&&!text.valu
 let screenUrl=null,peekTimer=0,padPeek=false,padTimer=0,screenBusy=false,padTouching=false,padLiftTimer=0,dragHeld=false;
 const padScreen=document.getElementById("padScreen"),padImg=document.getElementById("padImg"),padPeekBtn=document.getElementById("padPeekBtn"),padRef=document.getElementById("padRef"),padFs=document.getElementById("padFs");
 const fsEl=document.getElementById("fs"),fsImg=document.getElementById("fsImg"),fsAutoBtn=document.getElementById("fsAuto");
-const mDrag=document.getElementById("mDrag");
-function setDrag(on){if(dragHeld===on)return;dragHeld=on;mDrag.classList.toggle("arm",on);mDrag.textContent=on?"✋ Drop":"✊ Drag";send(on?"down":"up");if(!on&&padPeek)setTimeout(()=>fetchScreen(520),200)}
-document.getElementById("mLeft").addEventListener("click",()=>{buzz();if(dragHeld){setDrag(false);return}send("click");if(padPeek)setTimeout(()=>fetchScreen(520),220)});
-document.getElementById("mRight").addEventListener("click",()=>{buzz();send("right");if(padPeek)setTimeout(()=>fetchScreen(520),220)});
-document.getElementById("mDbl").addEventListener("click",()=>{buzz();send("click").then(()=>setTimeout(()=>send("click"),70));if(padPeek)setTimeout(()=>fetchScreen(520),280)});
-mDrag.addEventListener("click",()=>{buzz();setDrag(!dragHeld)});
 function fetchScreen(w=960){if(!KEY||screenBusy||padTouching)return;screenBusy=true;const target=base+"/screen?w="+w;
  fetch(target,{headers:signed("GET",target)}).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{
   if(padTouching)return;
@@ -346,10 +339,12 @@ const pad=document.getElementById("pad");
 // sub-pixel steps sent as sixteenths of a point, and a flick keeps gliding
 // and eases out. The PC scales points to the monitor under the pointer.
 // Frames run only while a finger or a glide is moving (battery).
-let dx=0,dy=0,sy=0,last=null,start=0,moved=0,fingers=0,trail=[],glide=null,raf=0,inflight=0,stopTap=false;
+let dx=0,dy=0,sy=0,last=null,start=0,moved=0,fingers=0,trail=[],glide=null,raf=0,inflight=0,stopTap=false,lastTap=0,holdTimer=0,swipeX=0,swipeY=0;
 const SPEED=1.25,FRICTION=325;
 const gain=v=>{const p=Math.pow(v,1.4);return 0.85+3.4*p/(p+0.75)};
-const quick=(a,q)=>{const target=base+"/"+a+"?"+q,c=new AbortController(),t=setTimeout(()=>c.abort(),1500);inflight++;return fetch(target,{method:"POST",signal:c.signal,headers:signed("POST",target)}).catch(()=>{}).finally(()=>{clearTimeout(t);inflight--})};
+const quick=(a,q)=>{const target=base+"/"+a+(q?"?"+q:""),c=new AbortController(),t=setTimeout(()=>c.abort(),1500);inflight++;return fetch(target,{method:"POST",signal:c.signal,headers:signed("POST",target)}).catch(()=>{}).finally(()=>{clearTimeout(t);inflight--})};
+const startDrag=()=>{if(dragHeld)return;dragHeld=true;pad.classList.add("drag");buzz();send("down")};
+const endDrag=()=>{if(!dragHeld)return;dragHeld=false;pad.classList.remove("drag");send("up")};
 const pump=()=>{if(!raf)raf=requestAnimationFrame(frame)};
 let prevT=0;
 function frame(t){raf=0;const dt=prevT?Math.min(t-prevT,50):16;prevT=t;
@@ -360,16 +355,35 @@ function frame(t){raf=0;const dt=prevT?Math.min(t-prevT,50):16;prevT=t;
   const s=Math.trunc(sy);if(s){sy-=s;quick("scroll","y="+s)}}
  else{const c=(v,m)=>Math.max(-m,Math.min(m,v));dx=c(dx,25);dy=c(dy,25);sy=c(sy,400)}
  if(glide||Math.abs(dx)>=1/16||Math.abs(dy)>=1/16||Math.abs(sy)>=1)pump();else prevT=0}
-pad.addEventListener("touchstart",e=>{e.preventDefault();padTouching=true;clearTimeout(padLiftTimer);stopTap=stopTap||!!glide;glide=null;fingers=Math.max(fingers,e.touches.length);const t=e.touches[0];last={x:t.clientX,y:t.clientY,t:e.timeStamp};trail=[];if(e.touches.length===1){start=Date.now();moved=0}pump()},{passive:false});
+pad.addEventListener("touchstart",e=>{e.preventDefault();padTouching=true;clearTimeout(padLiftTimer);clearTimeout(holdTimer);stopTap=stopTap||!!glide;glide=null;fingers=Math.max(fingers,e.touches.length);const t=e.touches[0];last={x:t.clientX,y:t.clientY,t:e.timeStamp};trail=[];
+ if(e.touches.length===1){const now=Date.now();start=now;moved=0;swipeX=0;swipeY=0;
+  // MacBook double-tap-and-hold OR 350 ms long-press starts Drag / Select.
+  if(now-lastTap<260){startDrag()}
+  else{holdTimer=setTimeout(()=>{if(padTouching&&fingers===1&&moved<8)startDrag()},350)}}
+ else{clearTimeout(holdTimer);swipeX=0;swipeY=0}
+ pump()},{passive:false});
 pad.addEventListener("touchmove",e=>{e.preventDefault();const t=e.touches[0];if(!last)return;const mx=t.clientX-last.x,my=t.clientY-last.y,ms=Math.max(e.timeStamp-last.t,1);last={x:t.clientX,y:t.clientY,t:e.timeStamp};moved+=Math.abs(mx)+Math.abs(my);
- let ox=0,oy=0,os=0;if(e.touches.length>=2){os=-my*2.2;sy+=os}else{const g=gain(Math.hypot(mx,my)/ms)*SPEED;ox=mx*g;oy=my*g;dx+=ox;dy+=oy}
+ if(moved>=8)clearTimeout(holdTimer);
+ if(e.touches.length>=3){swipeX+=mx;swipeY+=my;return}
+ let ox=0,oy=0,os=0;if(e.touches.length===2){os=-my*2.2;sy+=os}else{const g=gain(Math.hypot(mx,my)/ms)*SPEED;ox=mx*g;oy=my*g;dx+=ox;dy+=oy}
  trail.push({t:e.timeStamp,x:ox,y:oy,s:os});while(trail.length&&e.timeStamp-trail[0].t>90)trail.shift();pump()},{passive:false});
-pad.addEventListener("touchend",e=>{e.preventDefault();if(e.touches.length)return;
+pad.addEventListener("touchend",e=>{e.preventDefault();clearTimeout(holdTimer);if(e.touches.length)return;
  const now=e.timeStamp,recent=trail.filter(p=>now-p.t<=90);
- if(recent.length>=2&&last&&now-last.t<45){const span=Math.max(now-recent[0].t,16);let x=0,y=0,s=0;recent.forEach(p=>{x+=p.x;y+=p.y;s+=p.s});
-  const v={x:x/span,y:y/span,s:s/span};if(Math.hypot(v.x,v.y)>0.35||Math.abs(v.s)>0.6)glide=v}
- if(!stopTap&&Date.now()-start<220&&moved<10){buzz();if(dragHeld){setDrag(false)}else{send(fingers>=2?"right":"click")}}
+ if(fingers>=3){
+  if(Math.hypot(swipeX,swipeY)<18&&Date.now()-start<260){buzz();send("key","k=copy");toast("Copied")}
+  else if(Math.abs(swipeY)>Math.abs(swipeX)&&Math.abs(swipeY)>40){buzz();send("key",swipeY>0?"k=desktop":"k=alttab")}
+  else if(Math.abs(swipeX)>40){buzz();send("key",swipeX>0?"k=paste":"k=undo");toast(swipeX>0?"Pasted":"Undo")}
+ }else if(dragHeld){
+  // Double-tap (quick lift without moving) becomes a clean double-click; moving drags & drops.
+  const wasQuick=moved<8&&Date.now()-start<200;
+  endDrag();
+  if(wasQuick)lastTap=0;
+ }else{
+  if(recent.length>=2&&last&&now-last.t<45){const span=Math.max(now-recent[0].t,16);let x=0,y=0,s=0;recent.forEach(p=>{x+=p.x;y+=p.y;s+=p.s});
+   const v={x:x/span,y:y/span,s:s/span};if(Math.hypot(v.x,v.y)>0.35||Math.abs(v.s)>0.6)glide=v}
+  if(!stopTap&&Date.now()-start<220&&moved<10){buzz();if(fingers===2){send("right")}else{send("click");lastTap=Date.now()}}
+ }
  last=null;fingers=0;trail=[];stopTap=false;pump();
  padTouching=false;if(padPeek){clearTimeout(padLiftTimer);padLiftTimer=setTimeout(()=>fetchScreen(520),180)}},{passive:false});
-pad.addEventListener("touchcancel",()=>{padTouching=false;stopTap=false;moved=0;last=null;fingers=0;trail=[];glide=null});
+pad.addEventListener("touchcancel",()=>{clearTimeout(holdTimer);endDrag();padTouching=false;stopTap=false;moved=0;last=null;fingers=0;trail=[];glide=null});
 </script></body></html>
