@@ -291,7 +291,8 @@ fn read_line(reader: &mut impl BufRead) -> io::Result<String> {
     Ok(line)
 }
 
-fn handle(stream: TcpStream) -> io::Result<()> {
+fn handle(mut stream: TcpStream) -> io::Result<()> {
+    let _ = stream.set_nodelay(true);
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
     stream.set_write_timeout(Some(Duration::from_secs(30)))?;
     let mut reader = BufReader::new(stream.try_clone()?);
@@ -300,39 +301,84 @@ fn handle(stream: TcpStream) -> io::Result<()> {
     if !stream.peer_addr().is_ok_and(|a| private_peer(a.ip())) {
         return Ok(());
     }
-    let request = read_line(&mut reader)?;
-    // A line cut at the limit would act on half of what was sent.
-    if !request.ends_with('\n') {
-        let mut out = stream;
-        return reply(&mut out, "414 URI Too Long", "text/plain; charset=utf-8", b"", false);
-    }
-    // Of the headers, only the phone's language: its page is written in it.
-    let mut french = false;
-    let mut length: u64 = 0;
-    let (mut sig_time, mut sig_nonce, mut sig) = (String::new(), String::new(), String::new());
-    for _ in 0..64 {
-        let line = read_line(&mut reader)?;
-        if line.trim().is_empty() {
-            break;
+    for _req in 0..500 {
+        let request = match read_line(&mut reader) {
+            Ok(line) if !line.is_empty() => line,
+            _ => return Ok(()),
+        };
+        // A line cut at the limit would act on half of what was sent.
+        if !request.ends_with('\n') {
+            return reply(&mut stream, "414 URI Too Long", "text/plain; charset=utf-8", b"", false);
         }
-        if let Some((name, value)) = line.split_once(':') {
-            let name = name.trim();
-            if name.eq_ignore_ascii_case("accept-language") {
-                french = prefers_french(value);
-            } else if name.eq_ignore_ascii_case("content-length") {
-                length = value.trim().parse().unwrap_or(0);
-            } else if name.eq_ignore_ascii_case("x-un-time") {
-                sig_time = value.trim().chars().take(20).collect();
-            } else if name.eq_ignore_ascii_case("x-un-nonce") {
-                sig_nonce = value.trim().chars().take(64).collect();
-            } else if name.eq_ignore_ascii_case("x-un-sig") {
-                sig = value.trim().chars().take(64).collect();
+        // Of the headers, only the phone's language: its page is written in it.
+        let mut french = false;
+        let mut length: u64 = 0;
+        let mut keep_alive = true;
+        let (mut sig_time, mut sig_nonce, mut sig) = (String::new(), String::new(), String::new());
+        for _ in 0..64 {
+            let line = read_line(&mut reader)?;
+            if line.trim().is_empty() {
+                break;
+            }
+            if let Some((name, value)) = line.split_once(':') {
+                let name = name.trim();
+                if name.eq_ignore_ascii_case("accept-language") {
+                    french = prefers_french(value);
+                } else if name.eq_ignore_ascii_case("content-length") {
+                    length = value.trim().parse().unwrap_or(0);
+                } else if name.eq_ignore_ascii_case("connection") {
+                    keep_alive = !value.to_ascii_lowercase().contains("close");
+                } else if name.eq_ignore_ascii_case("x-un-time") {
+                    sig_time = value.trim().chars().take(20).collect();
+                } else if name.eq_ignore_ascii_case("x-un-nonce") {
+                    sig_nonce = value.trim().chars().take(64).collect();
+                } else if name.eq_ignore_ascii_case("x-un-sig") {
+                    sig = value.trim().chars().take(64).collect();
+                }
             }
         }
+        let mut words = request.split_whitespace();
+        let (method, target) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
+        // Fast path: keep-alive on zero-body Phone Deck POST inputs (/move, /scroll, /click…)
+        // avoids 60 TCP handshakes/sec so the trackpad stays butter smooth.
+        if method == "POST" && length == 0 && target.starts_with("/d/") && !target.contains("/upload") {
+            let proof = crate::deck::Proof { time: &sig_time, nonce: &sig_nonce, signature: &sig };
+            if let Some((status, kind, body)) = crate::deck::route(method, target, french, &proof) {
+                let conn = if keep_alive { "keep-alive" } else { "close" };
+                let bytes = body.as_bytes();
+                write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: {conn}\r\n\r\n",
+                    bytes.len()
+                )?;
+                if !bytes.is_empty() {
+                    stream.write_all(bytes)?;
+                }
+                stream.flush()?;
+                if keep_alive {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                    continue;
+                }
+                return Ok(());
+            }
+        }
+        return handle_once(stream, reader, method, target, french, length, &sig_time, &sig_nonce, &sig);
     }
-    let mut words = request.split_whitespace();
-    let (method, target) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
-    let mut out = stream;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_once(
+    mut out: TcpStream,
+    mut reader: BufReader<TcpStream>,
+    method: &str,
+    target: &str,
+    french: bool,
+    length: u64,
+    sig_time: &str,
+    sig_nonce: &str,
+    sig: &str,
+) -> io::Result<()> {
     // The phone Deck's shelf: files to and from the phone (see deck).
     if let Some(rest) = target.strip_prefix("/d/") {
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
@@ -343,7 +389,7 @@ fn handle(stream: TcpStream) -> io::Result<()> {
         let q = |k: &str| query.split('&').filter_map(|kv| kv.split_once('=')).find(|(n, _)| *n == k).map(|(_, v)| v.to_owned()).unwrap_or_default();
         let (qt, qn, qs) = (q("t"), q("n"), q("s"));
         let link_proof = crate::deck::Proof { time: &qt, nonce: &qn, signature: &qs };
-        let header_proof = crate::deck::Proof { time: &sig_time, nonce: &sig_nonce, signature: &sig };
+        let header_proof = crate::deck::Proof { time: sig_time, nonce: sig_nonce, signature: sig };
         let plain_path = format!("/d/{path}");
         match (method, what) {
             ("GET", Some("screen.png")) if crate::deck::verified(token, "GET", &plain_path, &link_proof) => {
@@ -394,7 +440,7 @@ fn handle(stream: TcpStream) -> io::Result<()> {
     }
     // The phone Deck: a trackpad and remote (see deck).
     if target.starts_with("/d/") {
-        let proof = crate::deck::Proof { time: &sig_time, nonce: &sig_nonce, signature: &sig };
+        let proof = crate::deck::Proof { time: sig_time, nonce: sig_nonce, signature: sig };
         return match crate::deck::route(method, target, french, &proof) {
             Some((status, kind, body)) => reply(&mut out, status, kind, body.as_bytes(), false),
             None => reply(

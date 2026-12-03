@@ -6,7 +6,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#000;color:#fff;font:15px -apple-system,system-ui,sans-serif;overscroll-behavior:none}
 main{display:flex;flex-direction:column;gap:10px;height:100%;padding:max(12px,env(safe-area-inset-top)) 12px calc(max(12px,env(safe-area-inset-bottom)) + 68px)}
-nav{position:fixed;left:10px;right:10px;bottom:max(10px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(6,1fr);gap:2px;padding:5px;border-radius:20px;background:rgba(24,24,28,.92);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);box-shadow:0 8px 28px rgba(0,0,0,.6),inset 0 0 0 1px #ffffff18;z-index:20}
+nav{position:fixed;left:10px;right:10px;bottom:max(10px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(6,1fr);gap:2px;padding:5px;border-radius:20px;background:#16161a;box-shadow:0 8px 24px rgba(0,0,0,.55),inset 0 0 0 1px #ffffff18;z-index:20}
 nav button{height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;font-weight:600;background:none;color:#ffffff80;border-radius:14px;padding:0}
 nav button b{font-size:17px;line-height:1;font-weight:400}
 nav button.on{background:#2c2c32;color:#fff}
@@ -350,24 +350,22 @@ let prevT=0;
 function frame(t){raf=0;const dt=prevT?Math.min(t-prevT,50):16;prevT=t;
  if(glide){const k=Math.exp(-dt/FRICTION);const f=FRICTION*(1-k);dx+=glide.x*f;dy+=glide.y*f;sy+=glide.s*f;glide.x*=k;glide.y*=k;glide.s*=k;
   if(Math.hypot(glide.x,glide.y)<0.015&&Math.abs(glide.s)<0.03)glide=null}
- if(inflight<4){const mx=Math.trunc(dx*16),my=Math.trunc(dy*16);
+ if(inflight<6){const mx=Math.trunc(dx*16),my=Math.trunc(dy*16);
   if(mx||my){dx-=mx/16;dy-=my/16;quick("move","x="+mx+"&y="+my)}
   const s=Math.trunc(sy);if(s){sy-=s;quick("scroll","y="+s)}}
  else{const c=(v,m)=>Math.max(-m,Math.min(m,v));dx=c(dx,25);dy=c(dy,25);sy=c(sy,400)}
  if(glide||Math.abs(dx)>=1/16||Math.abs(dy)>=1/16||Math.abs(sy)>=1)pump();else prevT=0}
-pad.addEventListener("touchstart",e=>{e.preventDefault();padTouching=true;clearTimeout(padLiftTimer);clearTimeout(holdTimer);stopTap=stopTap||!!glide;glide=null;fingers=Math.max(fingers,e.touches.length);const t=e.touches[0];last={x:t.clientX,y:t.clientY,t:e.timeStamp};trail=[];
+pad.addEventListener("touchstart",e=>{e.preventDefault();padTouching=true;clearTimeout(padLiftTimer);stopTap=stopTap||!!glide;glide=null;fingers=Math.max(fingers,e.touches.length);const t=e.touches[0];last={x:t.clientX,y:t.clientY,t:e.timeStamp};trail=[];
  if(e.touches.length===1){const now=Date.now();start=now;moved=0;swipeX=0;swipeY=0;
-  // MacBook double-tap-and-hold OR 350 ms long-press starts Drag / Select.
-  if(now-lastTap<260){startDrag()}
-  else{holdTimer=setTimeout(()=>{if(padTouching&&fingers===1&&moved<8)startDrag()},350)}}
- else{clearTimeout(holdTimer);swipeX=0;swipeY=0}
+  // MacBook double-tap-and-hold starts Drag / Select without any long-press delay.
+  if(now-lastTap<260){startDrag()}}
+ else{swipeX=0;swipeY=0}
  pump()},{passive:false});
 pad.addEventListener("touchmove",e=>{e.preventDefault();const t=e.touches[0];if(!last)return;const mx=t.clientX-last.x,my=t.clientY-last.y,ms=Math.max(e.timeStamp-last.t,1);last={x:t.clientX,y:t.clientY,t:e.timeStamp};moved+=Math.abs(mx)+Math.abs(my);
- if(moved>=8)clearTimeout(holdTimer);
  if(e.touches.length>=3){swipeX+=mx;swipeY+=my;return}
  let ox=0,oy=0,os=0;if(e.touches.length===2){os=-my*2.2;sy+=os}else{const g=gain(Math.hypot(mx,my)/ms)*SPEED;ox=mx*g;oy=my*g;dx+=ox;dy+=oy}
  trail.push({t:e.timeStamp,x:ox,y:oy,s:os});while(trail.length&&e.timeStamp-trail[0].t>90)trail.shift();pump()},{passive:false});
-pad.addEventListener("touchend",e=>{e.preventDefault();clearTimeout(holdTimer);if(e.touches.length)return;
+pad.addEventListener("touchend",e=>{e.preventDefault();if(e.touches.length)return;
  const now=e.timeStamp,recent=trail.filter(p=>now-p.t<=90);
  if(fingers>=3){
   if(Math.hypot(swipeX,swipeY)<18&&Date.now()-start<260){buzz();send("key","k=copy");toast("Copied")}
