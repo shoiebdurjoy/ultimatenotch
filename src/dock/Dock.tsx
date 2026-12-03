@@ -75,12 +75,20 @@ const ALIASES: Record<string, string> = {
 };
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 
-/** Whether a running program is this pinned app. */
+/** Whether a running program is this pinned app (word-boundary safe: "photos" never matches "Photoshop"). */
 export function sameApp(pinnedName: string, exe: string): boolean {
   const name = squash(pinnedName);
-  const file = squash(ALIASES[exe] ?? exe);
-  return name.length >= 2 && file.length >= 3 && (name.includes(file) || file.includes(name));
+  const resolved = ALIASES[exe] ?? exe;
+  const file = squash(resolved);
+  if (name.length < 2 || file.length < 3) return false;
+  if (name === file) return true;
+  const nameWords = words(pinnedName);
+  const fileWords = words(resolved);
+  if (nameWords.includes(file)) return true;
+  if (fileWords.length >= 2 && fileWords.every((w) => nameWords.includes(w))) return true;
+  return false;
 }
 
 /** The apps to show: those named in the settings, in their order. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backgroundApps, fitSize, markOpened, recentApps, withPin } from "./Dock";
+import { backgroundApps, fitSize, markOpened, recentApps, sameApp, withPin } from "./Dock";
 import { monthCells } from "../desk/DeskWidget";
 
 const app = (name: string) => ({ key: name.toLowerCase(), name, icon: "" });
@@ -69,5 +69,17 @@ describe("backgroundApps", () => {
     const more = [...list, app("Steam"), app("Steam Support Center"), app("System Information"), app("Services")];
     const out = backgroundApps(more, ["slack", "discord", "svchost", "systemsettings", "steam", "system", "services"], ["discord"]);
     expect(out.map((a) => a.name)).toEqual(["Slack", "Steam"]);
+  });
+});
+
+describe("sameApp", () => {
+  it("matches exact words and aliases without confusing Photos with Photoshop", () => {
+    expect(sameApp("Adobe Photoshop 2026", "photos")).toBe(false);
+    expect(sameApp("Adobe Photoshop 2026", "photoshop")).toBe(true);
+    expect(sameApp("Photos", "photos")).toBe(true);
+    expect(sameApp("Google Chrome", "chrome")).toBe(true);
+    expect(sameApp("Visual Studio Code", "code")).toBe(true);
+    expect(sameApp("WordPad", "winword")).toBe(false);
+    expect(sameApp("Microsoft Word", "winword")).toBe(true);
   });
 });

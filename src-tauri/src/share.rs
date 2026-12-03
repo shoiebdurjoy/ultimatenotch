@@ -314,7 +314,8 @@ fn handle(mut stream: TcpStream) -> io::Result<()> {
         let mut french = false;
         let mut length: u64 = 0;
         let mut keep_alive = true;
-        let (mut sig_time, mut sig_nonce, mut sig) = (String::new(), String::new(), String::new());
+        let (mut sig_time, mut sig_nonce, mut sig, mut if_none_match) =
+            (String::new(), String::new(), String::new(), String::new());
         for _ in 0..64 {
             let line = read_line(&mut reader)?;
             if line.trim().is_empty() {
@@ -334,6 +335,8 @@ fn handle(mut stream: TcpStream) -> io::Result<()> {
                     sig_nonce = value.trim().chars().take(64).collect();
                 } else if name.eq_ignore_ascii_case("x-un-sig") {
                     sig = value.trim().chars().take(64).collect();
+                } else if name.eq_ignore_ascii_case("if-none-match") {
+                    if_none_match = value.trim().chars().take(64).collect();
                 }
             }
         }
@@ -362,7 +365,18 @@ fn handle(mut stream: TcpStream) -> io::Result<()> {
                 return Ok(());
             }
         }
-        return handle_once(stream, reader, method, target, french, length, &sig_time, &sig_nonce, &sig);
+        return handle_once(
+            stream,
+            reader,
+            method,
+            target,
+            french,
+            length,
+            &sig_time,
+            &sig_nonce,
+            &sig,
+            &if_none_match,
+        );
     }
     Ok(())
 }
@@ -378,6 +392,7 @@ fn handle_once(
     sig_time: &str,
     sig_nonce: &str,
     sig: &str,
+    if_none_match: &str,
 ) -> io::Result<()> {
     // The phone Deck's shelf: files to and from the phone (see deck).
     if let Some(rest) = target.strip_prefix("/d/") {
@@ -395,7 +410,29 @@ fn handle_once(
             ("GET", Some("screen.png")) if crate::deck::verified(token, "GET", &plain_path, &link_proof) => {
                 let max_w = q("w").parse::<i32>().unwrap_or(520);
                 return match crate::deck::capture_screen_png(max_w) {
-                    Some(png) => reply(&mut out, "200 OK", "image/png", &png, false),
+                    Some(png) => {
+                        let mut h: u64 = 0xcbf29ce484222325;
+                        for &b in &png {
+                            h ^= b as u64;
+                            h = h.wrapping_mul(0x100000001b3);
+                        }
+                        let etag = format!("\"{h:016x}\"");
+                        if if_none_match == etag {
+                            write!(
+                                out,
+                                "HTTP/1.1 304 Not Modified\r\nETag: {etag}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+                            )
+                            .and_then(|()| out.flush())
+                        } else {
+                            write!(
+                                out,
+                                "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nETag: {etag}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+                                png.len()
+                            )?;
+                            out.write_all(&png)?;
+                            out.flush()
+                        }
+                    }
                     None => reply(&mut out, "503 Service Unavailable", "text/plain; charset=utf-8", b"", false),
                 };
             }

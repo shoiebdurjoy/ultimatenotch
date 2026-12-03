@@ -78,8 +78,7 @@ button.arm{background:#ff453a!important;color:#fff!important}
 .hint{font-size:11px;color:#ffffff60;margin:0 2px 8px}
 .ag{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:14px;background:#ffffff0a}
 .ag i{width:9px;height:9px;border-radius:50%;flex:none;background:#8e8e93}
-.ag i.working{background:#0a84ff;animation:pulse 1.4s ease-in-out infinite}.ag i.waiting,.ag i.question{background:#ff9f0a}.ag i.done{background:#30d158}.ag i.failed{background:#ff453a}
-@keyframes pulse{50%{opacity:.35}}
+.ag i.working{background:#0a84ff;box-shadow:0 0 8px #0a84ff}.ag i.waiting,.ag i.question{background:#ff9f0a}.ag i.done{background:#30d158}.ag i.failed{background:#ff453a}
 .ag .t{flex:1;min-width:0}.ag b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ag span{font-size:12px;color:#ffffff80;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}.ag em{font-style:normal;font-size:11px;color:#ffffff60}
 .use{margin-top:10px}.use h4{margin:0 0 6px;font-size:12px;font-weight:600;color:#ffffffa0}
 .ub{display:flex;align-items:center;gap:8px;font-size:11px;color:#ffffff90;margin:4px 0}.ub>span{width:52px}.ub>em{font-style:normal;width:84px;text-align:right;color:#ffffff60}
@@ -144,16 +143,19 @@ const base=location.pathname.replace(/\/$/,"");
 // plain http pages, so small standard implementations live here:
 // SHA-256 (FIPS 180-4), HMAC (RFC 2104), ChaCha20 (RFC 8439).
 const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+const SHA_W=new Uint32Array(64),TE=new TextEncoder(),TD=new TextDecoder();
 function sha256(b){const l=b.length,n=((l+9+63)>>6)<<6,m=new Uint8Array(n);m.set(b);m[l]=0x80;const v=new DataView(m.buffer);v.setUint32(n-4,l*8);v.setUint32(n-8,Math.floor(l/0x20000000));
- let h=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];const w=new Uint32Array(64),r=(x,k)=>(x>>>k)|(x<<(32-k));
+ let h=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];const w=SHA_W,r=(x,k)=>(x>>>k)|(x<<(32-k));
  for(let o=0;o<n;o+=64){for(let i=0;i<16;i++)w[i]=v.getUint32(o+i*4);for(let i=16;i<64;i++){const a=w[i-15],c=w[i-2];w[i]=(w[i-16]+(r(a,7)^r(a,18)^(a>>>3))+w[i-7]+(r(c,17)^r(c,19)^(c>>>10)))>>>0}
   let [a,b2,c,d,e,f,g,hh]=h;for(let i=0;i<64;i++){const t1=(hh+(r(e,6)^r(e,11)^r(e,25))+((e&f)^(~e&g))+K[i]+w[i])>>>0,t2=((r(a,2)^r(a,13)^r(a,22))+((a&b2)^(a&c)^(b2&c)))>>>0;hh=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b2;b2=a;a=(t1+t2)>>>0}
   h=[a,b2,c,d,e,f,g,hh].map((x,i)=>(x+h[i])>>>0)}
  const out=new Uint8Array(32),ov=new DataView(out.buffer);h.forEach((x,i)=>ov.setUint32(i*4,x));return out}
-function hmac(key,msg){const k=key.length>64?sha256(key):key,ip=new Uint8Array(64+msg.length),op=new Uint8Array(96);for(let i=0;i<64;i++){ip[i]=(k[i]||0)^0x36;op[i]=(k[i]||0)^0x5c}ip.set(msg,64);op.set(sha256(ip),64);return sha256(op)}
+function makeHmac(key){const k=key.length>64?sha256(key):key,ip=new Uint8Array(64),op=new Uint8Array(96);for(let i=0;i<64;i++){ip[i]=(k[i]||0)^0x36;op[i]=(k[i]||0)^0x5c}
+ return msg=>{const buf=new Uint8Array(64+msg.length);buf.set(ip);buf.set(msg,64);op.set(sha256(buf),64);return sha256(op)}}
+function hmac(key,msg){return makeHmac(key)(msg)}
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,"0")).join("");
 const unhex=h=>new Uint8Array((h.match(/../g)||[]).map(x=>parseInt(x,16)));
-const enc=t=>new TextEncoder().encode(t);
+const enc=t=>TE.encode(t);
 function chacha(key,nonce,data){const k=new DataView(key.buffer,key.byteOffset),nv=new DataView(nonce.buffer,nonce.byteOffset),out=new Uint8Array(data.length);
  const st=new Uint32Array(16);st.set([0x61707865,0x3320646e,0x79622d32,0x6b206574]);for(let i=0;i<8;i++)st[4+i]=k.getUint32(i*4,true);for(let i=0;i<3;i++)st[13+i]=nv.getUint32(i*4,true);
  const x=new Uint32Array(16),R=(a,b)=>(a<<b)|(a>>>(32-b)),q=(a,b,c,d)=>{x[a]+=x[b];x[d]=R(x[d]^x[a],16);x[c]+=x[d];x[b]=R(x[b]^x[c],12);x[a]+=x[b];x[d]=R(x[d]^x[a],8);x[c]+=x[d];x[b]=R(x[b]^x[c],7)};
@@ -170,17 +172,20 @@ if(fromHash&&/^[0-9a-f]{64}$/.test(fromHash)&&fromHash!==stored){try{localStorag
 // app has its own storage, empty at first, and reads the key from there.
 if(KEYHEX)history.replaceState(null,"",location.pathname+"#k="+KEYHEX);else if(location.hash)history.replaceState(null,"",location.pathname);
 const KEY=KEYHEX?unhex(KEYHEX):null;
-const ENCKEY=KEY?hmac(KEY,enc("ultimate-notch-encrypt")):null;
-function proof(method,target){const t=String(Date.now()),n=hex(crypto.getRandomValues(new Uint8Array(12)));return{t,n,s:hex(hmac(KEY,enc(method+"\n"+target+"\n"+t+"\n"+n)))}}
+const SIGN_KEY=KEY?makeHmac(KEY):null;
+const ENCKEY=SIGN_KEY?SIGN_KEY(enc("ultimate-notch-encrypt")):null;
+const MACKEY=SIGN_KEY?SIGN_KEY(enc("ultimate-notch-authenticate")):null;
+const SIGN_MAC=MACKEY?makeHmac(MACKEY):null;
+function proof(method,target){const t=String(Date.now()),n=hex(crypto.getRandomValues(new Uint8Array(12)));return{t,n,s:hex(SIGN_KEY(enc(method+"\n"+target+"\n"+t+"\n"+n)))}}
 const signed=(method,target)=>{const p=proof(method,target);return{"X-UN-Time":p.t,"X-UN-Nonce":p.n,"X-UN-Sig":p.s}};
-const MACKEY=KEY?hmac(KEY,enc("ultimate-notch-authenticate")):null;
 const eq=(a,b)=>{if(a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a[i]^b[i];return d===0};
 function openSealedBytes(text){const raw=Uint8Array.from(atob(text.trim()),c=>c.charCodeAt(0));const body=raw.slice(0,raw.length-32),tag=raw.slice(raw.length-32);
- if(raw.length<44||!eq(hmac(MACKEY,body),tag))throw new Error("altered");return chacha(ENCKEY,body.slice(0,12),body.slice(12))}
-function openSealed(text){return JSON.parse(new TextDecoder().decode(openSealedBytes(text)))}
+ if(raw.length<44||!eq(SIGN_MAC(body),tag))throw new Error("altered");return chacha(ENCKEY,body.slice(0,12),body.slice(12))}
+function openSealedText(text){return TD.decode(openSealedBytes(text))}
+function openSealed(text){return JSON.parse(openSealedText(text))}
 // Seals what the phone sends that others should not read.
 function seal(text){const nonce=crypto.getRandomValues(new Uint8Array(12)),ct=chacha(ENCKEY,nonce,enc(text)),body=new Uint8Array(12+ct.length);body.set(nonce);body.set(ct,12);
- const all=new Uint8Array(body.length+32);all.set(body);all.set(hmac(MACKEY,body),body.length);let b="";all.forEach(x=>b+=String.fromCharCode(x));return encodeURIComponent(btoa(b))}
+ const all=new Uint8Array(body.length+32);all.set(body);all.set(SIGN_MAC(body),body.length);let b="";all.forEach(x=>b+=String.fromCharCode(x));return encodeURIComponent(btoa(b))}
 // A file link opened by the browser itself: its proof in the query.
 const signedLink=(path)=>{const p=proof("GET",path);return path+"?t="+p.t+"&n="+p.n+"&s="+p.s};
 
@@ -215,27 +220,38 @@ const sendText=()=>{if(!text.value)return;send("type","e="+seal(text.value)).the
 document.getElementById("send").addEventListener("click",sendText);
 text.addEventListener("input",()=>{if(!liveType||!text.value)return;const v=text.value;text.value="";send("type","e="+seal(v))});
 text.addEventListener("keydown",e=>{if(liveType&&e.key==="Backspace"&&!text.value){e.preventDefault();send("key","k=backspace");return}if(e.key==="Enter"){e.preventDefault();if(liveType){send("key","k=enter");return}sendText()}});
-let peekTimer=0,padPeek=false,padTimer=0,screenBusy=false,padTouching=false,padLiftTimer=0,dragHeld=false;
+let peekTimer=0,fsAutoOn=false,padPeek=false,padTimer=0,screenBusy=false,padTouching=false,padLiftTimer=0,dragHeld=false,lastTouchAt=Date.now(),screenEtag="",screenBlobUrl="",appActive=!document.hidden;
+document.addEventListener("touchstart",()=>{lastTouchAt=Date.now()},{passive:true});
 const padScreen=document.getElementById("padScreen"),padImg=document.getElementById("padImg"),padPeekBtn=document.getElementById("padPeekBtn"),padRef=document.getElementById("padRef"),padFs=document.getElementById("padFs");
 const fsEl=document.getElementById("fs"),fsImg=document.getElementById("fsImg"),fsAutoBtn=document.getElementById("fsAuto");
-// Native off-thread binary PNG decode via signedLink: zero JS crypto/base64 lag on touch!
-function fetchScreen(w=960){if(!KEY||screenBusy||padTouching)return;screenBusy=true;
+// ETag/304 + Blob URL revoke: 0 bytes when screen is static, zero Safari RAM cache leak, and only updates the visible <img>.
+function fetchScreen(w=960,force=false){if(!appActive||document.hidden||!KEY||screenBusy||padTouching)return;screenBusy=true;
  const url=signedLink(base+"/screen.png")+"&w="+w;
- const img=new Image();
- img.onload=()=>{screenBusy=false;padImg.src=url;fsImg.src=url};
- img.onerror=()=>{screenBusy=false};
- img.src=url}
-const openFs=()=>{buzz();fsEl.classList.add("on");fetchScreen(960);if(fsEl.requestFullscreen)fsEl.requestFullscreen().catch(()=>{})};
-const closeFs=()=>{buzz();fsEl.classList.remove("on");if(peekTimer){clearInterval(peekTimer);peekTimer=0;fsAutoBtn.classList.remove("arm");fsAutoBtn.textContent="↻ Auto"}if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})};
-const toggleAuto=()=>{buzz();if(peekTimer){clearInterval(peekTimer);peekTimer=0;fsAutoBtn.classList.remove("arm");fsAutoBtn.textContent="↻ Auto";return}
- fetchScreen(960);peekTimer=setInterval(()=>{if(!document.hidden&&fsEl.classList.contains("on"))fetchScreen(960)},900);
+ const headers=(!force&&screenEtag)?{"If-None-Match":screenEtag}:{};
+ fetch(url,{headers}).then(r=>{if(r.status===304)return null;if(!r.ok)throw 0;screenEtag=r.headers.get("etag")||"";return r.blob()})
+ .then(blob=>{if(!blob)return;const next=URL.createObjectURL(blob),prev=screenBlobUrl;screenBlobUrl=next;
+  if(fsEl.classList.contains("on"))fsImg.src=next;
+  if(padPeek)padImg.src=next;
+  if(prev)setTimeout(()=>URL.revokeObjectURL(prev),1500)})
+ .catch(()=>{}).finally(()=>{screenBusy=false})}
+const openFs=()=>{buzz();fsEl.classList.add("on");fetchScreen(960,true);if(fsEl.requestFullscreen)fsEl.requestFullscreen().catch(()=>{})};
+const closeFs=()=>{buzz();fsEl.classList.remove("on");fsAutoOn=false;if(peekTimer){clearTimeout(peekTimer);peekTimer=0}fsAutoBtn.classList.remove("arm");fsAutoBtn.textContent="↻ Auto";if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})};
+const scheduleFs=()=>{clearTimeout(peekTimer);peekTimer=0;if(!fsAutoOn||!appActive||document.hidden||!fsEl.classList.contains("on"))return;
+ const delay=Date.now()-lastTouchAt>12000?2000:950;
+ peekTimer=setTimeout(()=>{if(appActive&&!document.hidden&&fsEl.classList.contains("on"))fetchScreen(960);scheduleFs()},delay)};
+const toggleAuto=()=>{buzz();fsAutoOn=!fsAutoOn;
+ if(!fsAutoOn){clearTimeout(peekTimer);peekTimer=0;fsAutoBtn.classList.remove("arm");fsAutoBtn.textContent="↻ Auto";return}
+ fetchScreen(960,true);scheduleFs();
  fsAutoBtn.classList.add("arm");fsAutoBtn.textContent="■ Stop"};
-document.getElementById("fsRef").addEventListener("click",()=>{buzz();fetchScreen(960)});fsAutoBtn.addEventListener("click",toggleAuto);document.getElementById("fsClose").addEventListener("click",closeFs);
+document.getElementById("fsRef").addEventListener("click",()=>{buzz();fetchScreen(960,true)});fsAutoBtn.addEventListener("click",toggleAuto);document.getElementById("fsClose").addEventListener("click",closeFs);
+const schedulePadPeek=()=>{clearTimeout(padTimer);padTimer=0;if(!padPeek||!appActive||document.hidden)return;
+ const delay=Date.now()-lastTouchAt>12000?2000:750;
+ padTimer=setTimeout(()=>{if(appActive&&!document.hidden&&tab==="pad"&&!padTouching&&!glide)fetchScreen(480);schedulePadPeek()},delay)};
 padPeekBtn.addEventListener("click",()=>{buzz();padPeek=!padPeek;padPeekBtn.classList.toggle("on",padPeek);padPeekBtn.textContent=padPeek?"👁 Live Screen: On":"👁 Live Screen: Off";
  padScreen.classList.toggle("on",padPeek);padRef.style.display=padPeek?"":"none";padFs.style.display=padPeek?"":"none";
- if(padTimer){clearInterval(padTimer);padTimer=0}
- if(padPeek){fetchScreen(480);padTimer=setInterval(()=>{if(!document.hidden&&tab==="pad"&&!padTouching&&!glide)fetchScreen(480)},700)}});
-padRef.addEventListener("click",()=>{buzz();fetchScreen(480)});padFs.addEventListener("click",openFs);padImg.addEventListener("click",openFs);
+ clearTimeout(padTimer);padTimer=0;
+ if(padPeek){fetchScreen(480,true);schedulePadPeek()}});
+padRef.addEventListener("click",()=>{buzz();fetchScreen(480,true)});padFs.addEventListener("click",openFs);padImg.addEventListener("click",openFs);
 const field=(id,btn,act,key,msg)=>{const el=document.getElementById(id);const go=()=>{const v=el.value.trim();if(!v)return;if(enc(v).length>3000){toast("Too long: send it in parts");return}send(act,"e="+seal(v)).then(ok=>{toast(ok?msg:"Not sent");if(ok)el.value="";setTimeout(refresh,500)})};document.getElementById(btn).addEventListener("click",go);el.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();go()}})};
 field("link","dl","download","u","Downloading on the PC");
 document.getElementById("clipin").addEventListener("paste",()=>setTimeout(()=>document.getElementById("clipsend").click(),0));field("clipin","clipsend","clip","t","On the PC's clipboard");field("url","open","openurl","u","Opened on the PC");
@@ -306,29 +322,41 @@ function render(s){renderAgents(s);const num=v=>/^\d+$/.test(String(v));s.notifi
   if(x.image){const v=document.createElement("a");v.href="#";v.target="_blank";v.innerHTML='<button>View</button>';v.onclick=()=>{v.href=signedLink(base+"/shelf/"+x.id+"/view")};d.appendChild(v)}
   const a=document.createElement("a");a.href="#";a.setAttribute("download",x.name);a.innerHTML='<button>Save</button>';a.onclick=()=>{a.href=signedLink(base+"/shelf/"+x.id)};d.appendChild(a);sh.appendChild(d)});
 }
-function refresh(){if(!KEY){const o=document.getElementById("off");o.textContent="Scan the QR code from the PC again (Hub › Phone Deck): the link now carries a private key.";o.style.display="block";return}
- const target=base+"/state";fetch(target,{headers:signed("GET",target)}).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{misses=0;render(openSealed(t))}).catch(()=>{document.getElementById("off").style.display="block";if(++misses>=2)findPC()})}
+let lastStateJson="";
+function refresh(){if(!appActive||document.hidden)return;if(!KEY){const o=document.getElementById("off");o.textContent="Scan the QR code from the PC again (Hub › Phone Deck): the link now carries a private key.";o.style.display="block";return}
+ const target=base+"/state";fetch(target,{headers:signed("GET",target)}).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{misses=0;lookAttempts=0;const plain=openSealedText(t);if(plain===lastStateJson)return;lastStateJson=plain;render(JSON.parse(plain))}).catch(()=>{document.getElementById("off").style.display="block";if(++misses>=2)findPC()})}
 // ---- Found again after a restart: the router may give the PC a new address,
 // and this page's saved one stops answering. The page asks every address
 // of this network once; only the paired PC can answer the challenge (an HMAC
 // under the secret this phone holds), and only then does the page move over,
 // carrying the secret in the # part, which is never sent anywhere.
-let misses=0,looking=false,lastLook=0;
-async function findPC(){if(looking||!KEY||Date.now()-lastLook<60000)return;const m=location.hostname.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);if(!m)return;
- looking=true;lastLook=Date.now();const off=document.getElementById("off");off.textContent="Looking for your PC on this Wi-Fi…";off.style.display="block";
+let misses=0,looking=false,lastLook=0,lookAttempts=0;
+async function findPC(){if(looking||!KEY||lookAttempts>=2)return;const cooldown=lookAttempts===0?0:lookAttempts===1?60000:180000;if(Date.now()-lastLook<cooldown)return;const m=location.hostname.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);if(!m)return;
+ looking=true;lastLook=Date.now();lookAttempts++;const off=document.getElementById("off");off.textContent="Looking for your PC on this Wi-Fi…";off.style.display="block";
  const id=base.split("/").pop(),port=location.port||"80",net=m[1]+"."+m[2]+"."+m[3]+".";
  const c=hex(crypto.getRandomValues(new Uint8Array(16)));
  // The answer must name the very address asked: a relay from elsewhere fails.
- const want=n=>hex(hmac(KEY,enc("HERE\n/d/"+id+"/here\n0\n"+c+"@"+net+n)));
+ const want=n=>hex(SIGN_KEY(enc("HERE\n/d/"+id+"/here\n0\n"+c+"@"+net+n)));
  const ask=n=>{const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),1800);return fetch(`http://${net}${n}:${port}/d/${id}/here?c=${c}`,{signal:ctl.signal,cache:"no-store"}).then(r=>r.ok&&Number(r.headers.get("content-length")||0)<=80?r.text():"").catch(()=>"").finally(()=>clearTimeout(t)).then(a=>a.trim()===want(n)?n:null)};
  let found=null;const all=[...Array(254)].map((_,i)=>i+1).filter(n=>String(n)!==m[4]);
  for(let i=0;i<all.length&&!found&&!document.hidden;i+=32){const hits=await Promise.all(all.slice(i,i+32).map(ask));found=hits.find(Boolean)||null}
  looking=false;
  if(found){off.textContent="Found your PC · reconnecting";location.replace(`http://${net}${found}:${port}/d/${id}#k=${KEYHEX}`)}
  else off.textContent="PC not found: is it on, with Ultimate Notch open, on this Wi-Fi?"}
-// News only while this page is open in front, on the Notch panel (battery).
-refresh();setInterval(()=>{if(!document.hidden&&(tab==="notch"||tab==="files"||tab==="apps"))refresh()},3000);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});
+// Adaptive polling: 3 s while actively interacting, 10 s when idle; ZERO timers/network when backgrounded (e.g. using Facebook).
+let pollTimer=0;
+function schedulePoll(){clearTimeout(pollTimer);pollTimer=0;if(!appActive||document.hidden)return;
+ const delay=Date.now()-lastTouchAt>15000?10000:3000;
+ pollTimer=setTimeout(()=>{if(appActive&&!document.hidden&&(tab==="notch"||tab==="files"||tab==="apps"))refresh();schedulePoll()},delay)}
+function suspendApp(){appActive=false;clearTimeout(pollTimer);pollTimer=0;clearTimeout(padTimer);padTimer=0;clearTimeout(peekTimer);peekTimer=0;clearTimeout(padLiftTimer);padLiftTimer=0;
+ if(typeof raf==="number"&&raf){cancelAnimationFrame(raf);raf=0}if(typeof glide!=="undefined")glide=null;if(typeof endDrag==="function")endDrag()}
+function resumeApp(){if(document.hidden||appActive)return;appActive=true;lookAttempts=0;lastTouchAt=Date.now();
+ if(tab==="notch"||tab==="files"||tab==="apps")refresh();
+ schedulePoll();if(padPeek)schedulePadPeek();if(fsAutoOn)scheduleFs()}
+refresh();schedulePoll();
+document.addEventListener("visibilitychange",()=>{if(document.hidden)suspendApp();else resumeApp()});
+window.addEventListener("pagehide",suspendApp);window.addEventListener("blur",suspendApp);
+window.addEventListener("pageshow",resumeApp);window.addEventListener("focus",resumeApp);
 let loaded=false;
 function loadApps(){if(loaded)return;loaded=true;fetch(base+"/apps",{headers:signed("GET",base+"/apps")}).then(r=>r.text()).then(openSealed).then(names=>{
  const box=document.getElementById("apps");box.innerHTML="";
@@ -351,14 +379,17 @@ const startDrag=()=>{clearTimeout(dragLockTimer);clearTimeout(dragStartTimer);pe
 const endDrag=()=>{clearTimeout(dragLockTimer);clearTimeout(dragStartTimer);pendingSecond=false;if(!dragHeld)return;dragHeld=false;pad.classList.remove("drag");send("up")};
 const touchPos=e=>{if(e.touches.length>=2){const a=e.touches[0],b=e.touches[1];return{x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,t:e.timeStamp}}const t=e.touches[0];return{x:t.clientX,y:t.clientY,t:e.timeStamp}};
 const pump=()=>{if(!raf)raf=requestAnimationFrame(frame)};
-let prevT=0;
+let prevT=0,lastSend=0;
+// Batch Wi-Fi POSTs to ~40 Hz (every 25 ms): cuts iPhone Wi-Fi TX + JS HMAC by 3x on 120 Hz screens
+// while the PC's 240 Hz cursor micro-interpolator keeps motion 100% buttery smooth!
 function frame(t){raf=0;const dt=prevT?Math.min(t-prevT,50):16;prevT=t;
  if(glide){const k=Math.exp(-dt/FRICTION);const f=FRICTION*(1-k);dx+=glide.x*f;dy+=glide.y*f;sy+=glide.s*f;glide.x*=k;glide.y*=k;glide.s*=k;
   if(Math.hypot(glide.x,glide.y)<0.015&&Math.abs(glide.s)<0.03)glide=null}
- if(inflight<6){const mx=Math.trunc(dx*16),my=Math.trunc(dy*16);
-  if(mx||my){dx-=mx/16;dy-=my/16;quick("move","x="+mx+"&y="+my)}
-  const s=Math.trunc(sy);if(s){sy-=s;quick("scroll","y="+s)}}
- else{const c=(v,m)=>Math.max(-m,Math.min(m,v));dx=c(dx,25);dy=c(dy,25);sy=c(sy,400)}
+ const due=(t-lastSend)>=25||(!padTouching&&!glide);
+ if(due&&inflight<6){const mx=Math.trunc(dx*16),my=Math.trunc(dy*16),s=Math.trunc(sy);
+  if(mx||my){dx-=mx/16;dy-=my/16;quick("move","x="+mx+"&y="+my);lastSend=t}
+  if(s){sy-=s;quick("scroll","y="+s);lastSend=t}}
+ else if(inflight>=6){const c=(v,m)=>Math.max(-m,Math.min(m,v));dx=c(dx,25);dy=c(dy,25);sy=c(sy,400)}
  if(glide||Math.abs(dx)>=1/16||Math.abs(dy)>=1/16||Math.abs(sy)>=1)pump();else prevT=0}
 pad.addEventListener("touchstart",e=>{e.preventDefault();padTouching=true;clearTimeout(padLiftTimer);clearTimeout(dragLockTimer);stopTap=stopTap||!!glide;glide=null;
  fingers=Math.max(fingers,e.touches.length);touchCount=e.touches.length;
