@@ -305,9 +305,99 @@ pub fn safe_web_link(link: &str) -> Option<String> {
     matches!(url.scheme(), "http" | "https").then(|| url.to_string())
 }
 
+static AUDIO_APPS: LazyLock<Mutex<Vec<std::path::PathBuf>>> = LazyLock::new(Mutex::default);
+
+/// Captures the primary monitor, scaled down to at most 960 px wide, as PNG.
+#[cfg(windows)]
+fn capture_screen_png() -> Option<Vec<u8>> {
+    use std::ffi::c_void;
+    use windows::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
+        DeleteObject, GetDC, HALFTONE, ReleaseDC, SRCCOPY, SelectObject, SetStretchBltMode, StretchBlt,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+    unsafe {
+        let sw = GetSystemMetrics(SM_CXSCREEN);
+        let sh = GetSystemMetrics(SM_CYSCREEN);
+        if sw <= 0 || sh <= 0 {
+            return None;
+        }
+        let max_w = 960i32;
+        let (dw, dh) = if sw > max_w { (max_w, (sh * max_w) / sw) } else { (sw, sh) };
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(Some(screen));
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: dw,
+                biHeight: -dh,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        let Ok(dib) = CreateDIBSection(Some(mem), &info, DIB_RGB_COLORS, &mut bits, None, 0) else {
+            let _ = DeleteDC(mem);
+            ReleaseDC(None, screen);
+            return None;
+        };
+        let old = SelectObject(mem, dib.into());
+        SetStretchBltMode(mem, HALFTONE);
+        let ok = StretchBlt(mem, 0, 0, dw, dh, Some(screen), 0, 0, sw, sh, SRCCOPY).as_bool();
+        let n = (dw * dh) as usize;
+        let mut rgba = if ok && !bits.is_null() {
+            std::slice::from_raw_parts(bits as *const u8, n * 4).to_vec()
+        } else {
+            Vec::new()
+        };
+        SelectObject(mem, old);
+        let _ = DeleteObject(dib.into());
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        if rgba.is_empty() {
+            return None;
+        }
+        for px in rgba.as_chunks_mut::<4>().0 {
+            px.swap(0, 2);
+            px[3] = 255;
+        }
+        crate::shelf::encode_png(&crate::shelf::Rgba { width: dw as u32, height: dh as u32, pixels: rgba })
+    }
+}
+
+#[cfg(not(windows))]
+fn capture_screen_png() -> Option<Vec<u8>> {
+    None
+}
+
 /// Everything the phone's Notch panel shows, read now.
 fn state() -> serde_json::Value {
     let controls = crate::platform::read_controls();
+    let app_audio: Vec<_> = {
+        let mut paths = AUDIO_APPS.lock().unwrap_or_else(|e| e.into_inner());
+        paths.clear();
+        controls
+            .apps
+            .iter()
+            .take(8)
+            .enumerate()
+            .map(|(i, a)| {
+                paths.push(a.path.clone());
+                serde_json::json!({ "i": i, "name": a.name, "level": a.level, "muted": a.muted })
+            })
+            .collect()
+    };
+    let windows: Vec<_> = crate::platform::app_windows()
+        .into_iter()
+        .take(10)
+        .map(|w| {
+            let app = w.exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            serde_json::json!({ "id": w.id as i64, "app": app, "title": w.title, "active": w.active })
+        })
+        .collect();
     let notifications: Vec<_> = crate::notifications::notifications_items().into_iter().filter(|n| !n.gone).take(8).collect();
     let downloads: Vec<_> = crate::downloads::downloads_list().into_iter().take(6).collect();
     let clips: Vec<_> = crate::clipboard::clipboard_items()
@@ -325,6 +415,9 @@ fn state() -> serde_json::Value {
     serde_json::json!({
         "media": media,
         "volume": controls.master.map(|(level, _)| level),
+        "muted": controls.master.map(|(_, muted)| muted),
+        "appAudio": app_audio,
+        "windows": windows,
         "brightness": cached_brightness(false),
         "micMuted": crate::mic::mic_state().muted,
         "power": crate::platform::power_mode(),
@@ -465,6 +558,49 @@ fn tool(action: &str, query: &str) -> Option<Reply> {
             crate::downloads::downloads_resume(i);
             ok()
         }),
+        "dl-start" => id().map_or_else(bad, |i| {
+            if let Some(item) = crate::downloads::downloads_list().into_iter().find(|d| d.id == i) {
+                if item.state == crate::downloads::State::Pending {
+                    let folder = std::path::Path::new(&item.path)
+                        .parent()
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| crate::downloads::config().folder);
+                    tauri::async_runtime::spawn(crate::downloads::downloads_confirm(i, item.name, folder, Some(item.category), true));
+                } else {
+                    crate::downloads::downloads_resume(i);
+                }
+            }
+            ok()
+        }),
+        "dl-remove" => id().map_or_else(bad, |i| {
+            crate::downloads::downloads_remove(i, false);
+            ok()
+        }),
+        "app-vol" => match (query_int(query, "i"), query_int(query, "l")) {
+            (Some(idx), Some(level)) if idx >= 0 => {
+                let path = AUDIO_APPS.lock().unwrap_or_else(|e| e.into_inner()).get(idx as usize).cloned();
+                path.and_then(|p| crate::platform::set_app_volume(&p, level.clamp(0, 100) as u8).ok())
+                    .map_or_else(bad, |()| ok())
+            }
+            _ => bad(),
+        },
+        "app-mute" => match (query_int(query, "i"), query_int(query, "m")) {
+            (Some(idx), Some(m)) if idx >= 0 => {
+                let path = AUDIO_APPS.lock().unwrap_or_else(|e| e.into_inner()).get(idx as usize).cloned();
+                path.and_then(|p| crate::platform::set_app_mute(&p, m != 0).ok())
+                    .map_or_else(bad, |()| ok())
+            }
+            _ => bad(),
+        },
+        "win-focus" => query_text(query, "i")
+            .and_then(|v| v.parse::<i64>().ok())
+            .map_or_else(bad, |w| crate::dock::dock_focus(w).map_or_else(|_| bad(), |()| ok())),
+        "win-close" => query_text(query, "i")
+            .and_then(|v| v.parse::<i64>().ok())
+            .map_or_else(bad, |w| {
+                crate::dock::dock_close_window(w);
+                ok()
+            }),
         "clip" => match sealed_text(query) {
             Some(t) if !t.is_empty() && t.len() <= 3000 => {
                 let done = match APP.get() {
@@ -537,9 +673,9 @@ pub fn route(method: &str, target: &str, french: bool, proof: &Proof) -> Option<
     }
     let id = parts.next()?;
     let (first, second) = (parts.next(), parts.next());
-    // The page itself holds no secret: served to the paired id. Anything
-    // else must be signed by the phone that holds the secret.
-    let page_only = method == "GET" && first.is_none();
+    // The page and its PWA manifest hold no secret: served to the paired id.
+    // Anything else must be signed by the phone that holds the secret.
+    let page_only = method == "GET" && (first.is_none() || (first == Some("manifest.json") && second.is_none()));
     let paired = pair().is_some_and(|p| share::same_token(&p.id, id));
     if !paired || (!page_only && !verified(id, method, target, proof)) {
         return None;
@@ -554,6 +690,16 @@ pub fn route(method: &str, target: &str, french: bool, proof: &Proof) -> Option<
     }
     Some(match (method, first, second) {
         ("GET", None, _) => ("200 OK", "text/html; charset=utf-8", page(french)),
+        ("GET", Some("manifest.json"), None) => (
+            "200 OK",
+            "application/manifest+json; charset=utf-8",
+            r##"{"name":"Ultimate Notch","short_name":"Notch Deck","display":"standalone","background_color":"#000000","theme_color":"#000000"}"##.into(),
+        ),
+        // Encrypted live screenshot of the PC's primary monitor.
+        ("GET", Some("screen"), None) => match (pair(), capture_screen_png()) {
+            (Some(p), Some(png)) => ("200 OK", "text/plain; charset=utf-8", p.seal(&png)),
+            _ => ("503 Service Unavailable", "text/plain; charset=utf-8", String::new()),
+        },
         // Encrypted: what the PC says stays unreadable to anyone listening.
         ("GET", Some("state"), None) => match pair() {
             Some(p) => ("200 OK", "text/plain; charset=utf-8", p.seal(state().to_string().as_bytes())),

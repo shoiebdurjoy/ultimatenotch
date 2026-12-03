@@ -124,8 +124,9 @@ pub fn focus_or_minimize(id: isize) -> Result<(), String> {
     Ok(())
 }
 
-/// A window's own icon (what the taskbar shows) as PNG: the one it sets,
-/// else its class's. Works for every app, Store apps included.
+/// A window's own icon (what the taskbar shows) as PNG: tries the process's
+/// executable icon at full resolution first (sharp at 256 px), falling back
+/// to the window's `WM_GETICON` / class icon for Store or custom windows.
 pub fn window_icon_png(id: isize, size: u32) -> Option<Vec<u8>> {
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::Graphics::Gdi::{
@@ -136,6 +137,15 @@ pub fn window_icon_png(id: isize, size: u32) -> Option<Vec<u8>> {
         DI_NORMAL, DrawIconEx, GCLP_HICON, GetClassLongPtrW, HICON, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_GETICON,
     };
     let hwnd = HWND(id as *mut c_void);
+    // Prefer the executable's high-res shell icon over WM_GETICON (which is often 32×32).
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    if pid != 0
+        && let Some(exe) = exe_of(pid)
+        && let Some(png) = super::file_thumbnail(&exe, size.max(256))
+    {
+        return Some(png);
+    }
     let side = size as i32;
     // SAFETY: icon handles are borrowed from the window (not freed); the
     // DIB and DC are created and released here.

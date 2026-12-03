@@ -5,10 +5,22 @@
 <meta name="robots" content="noindex"><title>Ultimate Notch</title><style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#000;color:#fff;font:15px -apple-system,system-ui,sans-serif;overscroll-behavior:none}
-main{display:flex;flex-direction:column;gap:10px;height:100%;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
-nav{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;padding:4px;border-radius:16px;background:#141416}
-nav button{height:36px;font-size:13px;font-weight:600;background:none;color:#ffffff88;border-radius:12px}
-nav button.on{background:#2a2a2e;color:#fff}
+main{display:flex;flex-direction:column;gap:10px;height:100%;padding:max(12px,env(safe-area-inset-top)) 12px calc(max(12px,env(safe-area-inset-bottom)) + 68px)}
+nav{position:fixed;left:10px;right:10px;bottom:max(10px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(6,1fr);gap:2px;padding:5px;border-radius:20px;background:rgba(24,24,28,.92);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);box-shadow:0 8px 28px rgba(0,0,0,.6),inset 0 0 0 1px #ffffff18;z-index:20}
+nav button{height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;font-weight:600;background:none;color:#ffffff80;border-radius:14px;padding:0}
+nav button b{font-size:17px;line-height:1;font-weight:400}
+nav button.on{background:#2c2c32;color:#fff}
+.mixer{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #ffffff12}
+.mix-row{display:flex;align-items:center;gap:8px;font-size:13px}
+.mix-row button{height:30px;width:30px;flex:none;border-radius:10px;font-size:13px}
+.mix-row span{width:76px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#ffffffc8;font-size:12px}
+.mix-row input[type=range]{flex:1;height:28px}
+.screen-box{margin-top:8px;border-radius:14px;overflow:hidden;background:#09090b;border:1px solid #ffffff14;display:none}
+.screen-box.on{display:block}
+.screen-box img{display:block;width:100%;height:auto}
+.pill-toggle{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:#1c1c1f;font-size:12px;font-weight:600;color:#ffffffb0;cursor:pointer;border:0;height:auto}
+.pill-toggle.on{background:#0a84ff;color:#fff}
+.apps-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
 section{display:none;flex:1;flex-direction:column;gap:10px;min-height:0;overflow:auto}
 section.on{display:flex}
 #pad{flex:1;min-height:240px;border-radius:26px;background:radial-gradient(120% 90% at 50% 0%,#1d1d22,#0c0c0f);box-shadow:inset 0 0 0 1px #ffffff14;touch-action:none;display:grid;place-items:center;color:#ffffff50;font-size:13px;text-align:center;padding:24px;user-select:none;-webkit-user-select:none}
@@ -62,7 +74,7 @@ button.arm{background:#ff453a!important;color:#fff!important}
 footer{text-align:center;color:#ffffff38;font-size:11px}
 </style></head><body><main>
 <div id="off">PC not reachable: is it on, and this phone on the same Wi-Fi?</div>
-<nav><button class="on" data-tab="notch">Notch</button><button data-tab="pad">Pad</button><button data-tab="keys">Keys</button><button data-tab="files">Files</button><button data-tab="apps">Apps</button><button data-tab="pc">PC</button></nav>
+<nav><button class="on" data-tab="notch"><b>⌂</b>Home</button><button data-tab="pad"><b>▤</b>Pad</button><button data-tab="keys"><b>⌨</b>Keys</button><button data-tab="files"><b>⇄</b>Files</button><button data-tab="apps"><b>⊞</b>Apps</button><button data-tab="pc"><b>⏻</b>PC</button></nav>
 
 <section id="s-notch" class="on">
 <div class="card"><h3>Now playing</h3>
@@ -71,8 +83,11 @@ footer{text-align:center;color:#ffffff38;font-size:11px}
 <div class="card"><h3>Controls</h3>
 <div class="slider"><label>🔊</label><input type="range" id="vol" min="0" max="100"></div>
 <div class="slider" id="brow"><label>☀️</label><input type="range" id="bright" min="0" max="100"></div>
-<div class="row"><button class="small" id="mic" data-a="mic">🎙 Mic</button><button class="small" data-a="mute">🔇 Sound</button><button class="small" id="power">⚡ Balanced</button></div></div>
-<div class="card"><h3>PC</h3><div class="stats"><div><b id="cpu">–</b><span>CPU %</span></div><div><b id="ram">–</b><span>RAM %</span></div><div><b id="gpu">–</b><span>GPU %</span></div></div></div>
+<div class="row"><button class="small" id="mic" data-a="mic">🎙 Mic</button><button class="small" id="muteBtn" data-a="mute">🔇 Sound</button><button class="small" id="power">⚡ Balanced</button></div>
+<div class="mixer" id="mixer" style="display:none"></div></div>
+<div class="card"><h3>PC · Live</h3><div class="stats"><div><b id="cpu">–</b><span>CPU %</span></div><div><b id="ram">–</b><span>RAM %</span></div><div><b id="gpu">–</b><span>GPU %</span></div></div>
+<div class="row" style="margin-top:10px"><button class="small" id="peekBtn">👁 Peek Screen</button><button class="small" id="peekAuto">↻ Auto</button><button class="small" id="peekHide" style="display:none">Hide</button></div>
+<div class="screen-box" id="screenBox"><img id="screenImg" alt="PC screen"></div></div>
 <div class="card"><h3>Clipboard · phone ⇄ PC</h3><div class="wide" style="margin-bottom:6px"><input id="clipin" placeholder="Long-press here › Paste: it goes to the PC" autocomplete="off"><button class="go" id="clipsend">Send</button></div><div class="hint">Pasting sends it straight away; it shows in the notch's Clipboard tab.</div><div class="list" id="clips"></div></div>
 <div class="card"><h3>AI agents</h3><div class="list" id="agents"></div><div id="usage"></div></div>
 <div class="card"><h3>Notifications</h3><div class="list" id="notifs"></div></div>
@@ -86,6 +101,7 @@ footer{text-align:center;color:#ffffff38;font-size:11px}
 </section>
 
 <section id="s-keys">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><span class="hint" style="margin:0">Type to PC</span><button class="pill-toggle" id="liveToggle">⚡ Live type: Off</button></div>
 <div class="wide"><input id="text" placeholder="Type, then Send" autocomplete="off" autocorrect="off"><button class="go" id="send">Send</button></div>
 <div class="row row4"><button class="small" data-k="esc">Esc</button><button class="small" data-k="tab">Tab</button><button class="small" data-k="backspace">⌫</button><button class="small" data-k="enter">Enter</button></div>
 <div class="row"><button class="small" data-k="space">Space</button><button data-k="up">↑</button><button class="small" data-k="full">F11</button></div>
@@ -100,7 +116,8 @@ footer{text-align:center;color:#ffffff38;font-size:11px}
 </section>
 
 <section id="s-apps">
-<div class="list" id="apps"></div>
+<div class="card"><h3>Open windows</h3><div class="list" id="wins"></div></div>
+<div class="card"><h3>Pinned apps</h3><div class="apps-grid" id="apps"></div></div>
 <div class="wide"><input id="url" placeholder="Open a website on the PC" inputmode="url" autocomplete="off"><button class="go" id="open">Open</button></div>
 </section>
 
@@ -110,6 +127,7 @@ footer{text-align:center;color:#ffffff38;font-size:11px}
 </section>
 <footer>{foot}</footer></main><div id="toast"></div><script>
 const base=location.pathname.replace(/\/$/,"");
+(()=>{const l=document.createElement("link");l.rel="manifest";l.href=base+"/manifest.json";document.head.appendChild(l)})();
 // ---- Security: the secret stays on this phone; every request is signed,
 // and what the PC sends back is decrypted here. Safari offers no crypto on
 // plain http pages, so small standard implementations live here:
@@ -146,8 +164,9 @@ function proof(method,target){const t=String(Date.now()),n=hex(crypto.getRandomV
 const signed=(method,target)=>{const p=proof(method,target);return{"X-UN-Time":p.t,"X-UN-Nonce":p.n,"X-UN-Sig":p.s}};
 const MACKEY=KEY?hmac(KEY,enc("ultimate-notch-authenticate")):null;
 const eq=(a,b)=>{if(a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a[i]^b[i];return d===0};
-function openSealed(text){const raw=Uint8Array.from(atob(text.trim()),c=>c.charCodeAt(0));const body=raw.slice(0,raw.length-32),tag=raw.slice(raw.length-32);
- if(raw.length<44||!eq(hmac(MACKEY,body),tag))throw new Error("altered");return JSON.parse(new TextDecoder().decode(chacha(ENCKEY,body.slice(0,12),body.slice(12))))}
+function openSealedBytes(text){const raw=Uint8Array.from(atob(text.trim()),c=>c.charCodeAt(0));const body=raw.slice(0,raw.length-32),tag=raw.slice(raw.length-32);
+ if(raw.length<44||!eq(hmac(MACKEY,body),tag))throw new Error("altered");return chacha(ENCKEY,body.slice(0,12),body.slice(12))}
+function openSealed(text){return JSON.parse(new TextDecoder().decode(openSealedBytes(text)))}
 // Seals what the phone sends that others should not read.
 function seal(text){const nonce=crypto.getRandomValues(new Uint8Array(12)),ct=chacha(ENCKEY,nonce,enc(text)),body=new Uint8Array(12+ct.length);body.set(nonce);body.set(ct,12);
  const all=new Uint8Array(body.length+32);all.set(body);all.set(hmac(MACKEY,body),body.length);let b="";all.forEach(x=>b+=String.fromCharCode(x));return encodeURIComponent(btoa(b))}
@@ -163,7 +182,7 @@ let tab="notch";
 document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>{
  tab=b.dataset.tab;document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
  document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id==="s-"+tab));
- if(tab==="apps")loadApps();if(tab==="notch"||tab==="files")refresh();}));
+ if(tab==="apps"){loadApps();refresh()}if(tab==="notch"||tab==="files")refresh();}));
 document.querySelectorAll("[data-a]").forEach(b=>b.addEventListener("click",()=>{buzz();send(b.dataset.a).then(()=>setTimeout(refresh,300))}));
 document.querySelectorAll("[data-k]").forEach(b=>b.addEventListener("click",()=>{buzz();send("key","k="+b.dataset.k)}));
 // Tap twice: the browser's own confirm() can be silenced for good, so the page asks itself.
@@ -178,9 +197,19 @@ let sliding=false;
 const slider=(id,act)=>{const el=document.getElementById(id);let timer;el.addEventListener("input",()=>{sliding=true;clearTimeout(timer);timer=setTimeout(()=>{send(act,"l="+el.value);sliding=false},120)})};
 slider("vol","vol");slider("bright","bright");
 const text=document.getElementById("text");
+let liveType=false;
+const liveBtn=document.getElementById("liveToggle");
+liveBtn.addEventListener("click",()=>{buzz();liveType=!liveType;liveBtn.classList.toggle("on",liveType);liveBtn.textContent=liveType?"⚡ Live type: On":"⚡ Live type: Off";text.placeholder=liveType?"Typing goes straight to PC…":"Type, then Send";if(liveType)text.focus()});
 const sendText=()=>{if(!text.value)return;send("type","e="+seal(text.value)).then(ok=>toast(ok?"Sent":"Not sent"));text.value=""};
 document.getElementById("send").addEventListener("click",sendText);
-text.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();sendText()}});
+text.addEventListener("input",()=>{if(!liveType||!text.value)return;const v=text.value;text.value="";send("type","e="+seal(v))});
+text.addEventListener("keydown",e=>{if(liveType&&e.key==="Backspace"&&!text.value){e.preventDefault();send("key","k=backspace");return}if(e.key==="Enter"){e.preventDefault();if(liveType){send("key","k=enter");return}sendText()}});
+let screenUrl=null,peekTimer=0;
+const screenBox=document.getElementById("screenBox"),screenImg=document.getElementById("screenImg"),peekHide=document.getElementById("peekHide"),peekAutoBtn=document.getElementById("peekAuto");
+function fetchScreen(){if(!KEY)return;const target=base+"/screen";fetch(target,{headers:signed("GET",target)}).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{const bytes=openSealedBytes(t);const url=URL.createObjectURL(new Blob([bytes],{type:"image/png"}));if(screenUrl)URL.revokeObjectURL(screenUrl);screenUrl=url;screenImg.src=url;screenBox.classList.add("on");peekHide.style.display=""}).catch(()=>toast("Could not capture screen"))}
+document.getElementById("peekBtn").addEventListener("click",()=>{buzz();fetchScreen()});
+peekHide.addEventListener("click",()=>{buzz();screenBox.classList.remove("on");peekHide.style.display="none";if(peekTimer){clearInterval(peekTimer);peekTimer=0;peekAutoBtn.classList.remove("arm");peekAutoBtn.textContent="↻ Auto"}});
+peekAutoBtn.addEventListener("click",()=>{buzz();if(peekTimer){clearInterval(peekTimer);peekTimer=0;peekAutoBtn.classList.remove("arm");peekAutoBtn.textContent="↻ Auto";return}fetchScreen();peekTimer=setInterval(()=>{if(!document.hidden&&tab==="notch")fetchScreen()},3000);peekAutoBtn.classList.add("arm");peekAutoBtn.textContent="■ Stop"});
 const field=(id,btn,act,key,msg)=>{const el=document.getElementById(id);const go=()=>{const v=el.value.trim();if(!v)return;if(enc(v).length>3000){toast("Too long: send it in parts");return}send(act,"e="+seal(v)).then(ok=>{toast(ok?msg:"Not sent");if(ok)el.value="";setTimeout(refresh,500)})};document.getElementById(btn).addEventListener("click",go);el.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();go()}})};
 field("link","dl","download","u","Downloading on the PC");
 document.getElementById("clipin").addEventListener("paste",()=>setTimeout(()=>document.getElementById("clipsend").click(),0));field("clipin","clipsend","clip","t","On the PC's clipboard");field("url","open","openurl","u","Opened on the PC");
@@ -213,6 +242,22 @@ function render(s){renderAgents(s);const num=v=>/^\d+$/.test(String(v));s.notifi
  if(!sliding){if(s.volume!=null)document.getElementById("vol").value=s.volume;if(s.brightness!=null)document.getElementById("bright").value=s.brightness}
  document.getElementById("brow").style.display=s.brightness==null?"none":"flex";
  document.getElementById("mic").classList.toggle("warn",s.micMuted===true);document.getElementById("mic").textContent=s.micMuted?"🎙 Mic off":"🎙 Mic";
+ document.getElementById("muteBtn").classList.toggle("warn",s.muted===true);document.getElementById("muteBtn").textContent=s.muted?"🔇 Muted":"🔊 Sound";
+ const mx=document.getElementById("mixer");
+ if(!sliding){const list=s.appAudio||[];mx.style.display=list.length?"flex":"none";mx.innerHTML="";
+  list.forEach(a=>{const r=document.createElement("div");r.className="mix-row";
+   r.innerHTML=`<button class="${a.muted?"warn":""}">${a.muted?"🔇":"🔊"}</button><span>${esc(a.name)}</span><input type="range" min="0" max="100" value="${Number(a.level)||0}">`;
+   const [mb,sl]=r.querySelectorAll("button,input");
+   mb.onclick=()=>{buzz();send("app-mute","i="+a.i+"&m="+(a.muted?0:1)).then(()=>setTimeout(refresh,250))};
+   let tm;sl.addEventListener("input",()=>{sliding=true;clearTimeout(tm);tm=setTimeout(()=>{send("app-vol","i="+a.i+"&l="+sl.value);sliding=false},120)});
+   mx.appendChild(r)})}
+ const wb=document.getElementById("wins");if(wb){const ws=s.windows||[];wb.innerHTML=ws.length?"":'<div class="empty">No open windows</div>';
+  ws.forEach(w=>{const d=document.createElement("div");d.className="item";
+   d.innerHTML=`<div class="t"><b>${w.active?"● ":""}${esc(w.app)}</b><span>${esc(w.title)}</span></div><button>Focus</button><button class="warn">✕</button>`;
+   const [fb,cb]=d.querySelectorAll("button");
+   fb.onclick=()=>{buzz();send("win-focus","i="+w.id).then(()=>setTimeout(refresh,300))};
+   cb.onclick=()=>{buzz();send("win-close","i="+w.id).then(()=>setTimeout(refresh,300))};
+   wb.appendChild(d)})}
  if(s.power){power=s.power;document.getElementById("power").textContent=plabel[power]}
  document.getElementById("cpu").textContent=s.cpu??"–";document.getElementById("ram").textContent=s.ram??"–";document.getElementById("gpu").textContent=s.gpu??"–";
  const n=document.getElementById("notifs");n.innerHTML=s.notifications.length?"":'<div class="empty">No notifications</div>';
@@ -221,8 +266,10 @@ function render(s){renderAgents(s);const num=v=>/^\d+$/.test(String(v));s.notifi
  const dl=document.getElementById("downloads");dl.innerHTML=s.downloads.length?"":'<div class="empty">No downloads</div>';
  s.downloads.forEach(x=>{const pct=x.size?Math.min(100,x.done/x.size*100):0;const d=document.createElement("div");d.className="item";
   const info=x.state==="running"?size(x.speed)+"/s":x.state;d.innerHTML=`<div class="t"><b>${esc(x.name)}</b><span>${esc(info)}</span><div class="bar"><i style="width:${pct}%"></i></div></div>`;
+  if(x.state==="pending"){const b=document.createElement("button");b.className="go";b.style.width="auto";b.textContent="Start";b.onclick=()=>send("dl-start","i="+x.id).then(()=>setTimeout(refresh,300));d.appendChild(b)}
   if(x.state==="running"||x.state==="queued"){const b=document.createElement("button");b.textContent="⏸";b.onclick=()=>send("dl-pause","i="+x.id).then(refresh);d.appendChild(b)}
   if(x.state==="paused"||x.state==="failed"){const b=document.createElement("button");b.textContent="▶";b.onclick=()=>send("dl-resume","i="+x.id).then(refresh);d.appendChild(b)}
+  const rm=document.createElement("button");rm.textContent="✕";rm.onclick=()=>send("dl-remove","i="+x.id).then(()=>setTimeout(refresh,250));d.appendChild(rm);
   dl.appendChild(d)});
  const cl=document.getElementById("clips");cl.innerHTML=s.clips.length?"":'<div class="empty">Nothing copied on the PC yet</div>';
  s.clips.forEach(x=>{const d=document.createElement("div");d.className="item";d.innerHTML=`<div class="t"><b>${esc(x.preview)}</b></div><button>Copy here</button>`;
@@ -254,7 +301,7 @@ async function findPC(){if(looking||!KEY||Date.now()-lastLook<60000)return;const
  if(found){off.textContent="Found your PC · reconnecting";location.replace(`http://${net}${found}:${port}/d/${id}#k=${KEYHEX}`)}
  else off.textContent="PC not found: is it on, with Ultimate Notch open, on this Wi-Fi?"}
 // News only while this page is open in front, on the Notch panel (battery).
-refresh();setInterval(()=>{if(!document.hidden&&(tab==="notch"||tab==="files"))refresh()},3000);
+refresh();setInterval(()=>{if(!document.hidden&&(tab==="notch"||tab==="files"||tab==="apps"))refresh()},3000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});
 let loaded=false;
 function loadApps(){if(loaded)return;loaded=true;fetch(base+"/apps",{headers:signed("GET",base+"/apps")}).then(r=>r.text()).then(openSealed).then(names=>{

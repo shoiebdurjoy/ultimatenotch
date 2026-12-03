@@ -526,9 +526,110 @@ body,
 /* A long list scrolls inside its card: it never grows past the Dock's
    window, where it would be cut. */
 .dock-pop {
-  max-height: 200px;
+  max-height: 220px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+
+/* Multi-window indicator: slightly wider pill dot when 2+ windows are open. */
+.dock-dot--multi {
+  width: 11px;
+  border-radius: 999px;
+}
+
+/* Hover window row with an inline close (X) button, like Windows taskbar. */
+.dock-pop-win {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 10px;
+}
+.dock-pop-win:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.dock-pop-win-btn {
+  flex: 1;
+  min-width: 0;
+}
+.dock-pop-win-btn:hover {
+  background: transparent;
+}
+.dock-pop-close {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-right: 4px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 11px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  opacity: 0.45;
+  transition: opacity 0.12s, background 0.12s, color 0.12s;
+}
+.dock-pop-win:hover .dock-pop-close {
+  opacity: 1;
+}
+.dock-pop-close:hover {
+  background: rgba(255, 69, 58, 0.85);
+  color: #fff;
+}
+.dock-pop-row--danger {
+  color: #ff6961;
+}
+.dock-pop-row--danger:hover {
+  background: rgba(255, 69, 58, 0.2);
+}
+
+/* Compact live clock + date at the Dock's right end. */
+.dock-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  height: var(--icon, 40px);
+  padding: 0 7px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+  font-family: inherit;
+  line-height: 1.12;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s;
+}
+.dock-clock:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.dock-clock-time {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dock-clock-date {
+  font-size: 9.5px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+/* Slim Show Desktop sliver at the far right edge, like Windows' taskbar. */
+.dock-desktop {
+  width: 5px;
+  height: calc(var(--icon, 40px) * 0.62);
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  cursor: pointer;
+  transition: background 0.14s, transform 0.14s;
+}
+.dock-desktop:hover {
+  background: rgba(255, 255, 255, 0.72);
+  transform: scaleY(1.12);
 }

@@ -225,6 +225,69 @@ pub fn dock_focus(id: i64) -> Result<(), String> {
     crate::platform::focus_or_minimize(id as isize)
 }
 
+/// Asks a window to close cleanly (`WM_CLOSE`), like the taskbar preview's X.
+#[tauri::command]
+pub fn dock_close_window(id: i64) {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{IsWindow, PostMessageW, WM_CLOSE};
+        let hwnd = HWND(id as isize as *mut c_void);
+        unsafe {
+            if IsWindow(Some(hwnd)).as_bool() {
+                let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// Minimizes a window directly from the Dock's menu.
+#[tauri::command]
+pub fn dock_minimize_window(id: i64) {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SW_MINIMIZE, ShowWindow};
+        let hwnd = HWND(id as isize as *mut c_void);
+        unsafe {
+            if IsWindow(Some(hwnd)).as_bool() {
+                let _ = ShowWindow(hwnd, SW_MINIMIZE);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// Toggles Show Desktop (Win+D), like Windows taskbar's far-right sliver.
+#[tauri::command]
+pub fn dock_show_desktop() {
+    crate::platform::deck_input(crate::deck::DeckInput::Key(crate::deck::Key::ShowDesktop));
+}
+
+/// Nudges master volume up or down (scroll wheel over the Dock's sound icon).
+#[tauri::command]
+pub fn dock_volume_step(delta: i8) {
+    let controls = crate::platform::read_controls();
+    if let Some((level, _)) = controls.master {
+        let next = (level as i16 + delta as i16).clamp(0, 100) as u8;
+        let _ = crate::platform::set_master_volume(next);
+    }
+}
+
+/// Toggles master mute (right-click on the Dock's sound icon).
+#[tauri::command]
+pub fn dock_toggle_mute() {
+    let controls = crate::platform::read_controls();
+    if let Some((_, muted)) = controls.master {
+        let _ = crate::platform::set_master_mute(!muted);
+    }
+}
+
 /// Only the pill takes clicks, and the window list above it while open:
 /// rectangles in CSS pixels of the dock's window.
 #[tauri::command]

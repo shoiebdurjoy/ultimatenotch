@@ -42,9 +42,51 @@ pub fn file_thumbnail(path: &Path, size: u32) -> Option<Vec<u8>> {
             .ok()?;
         let pixels = read_bitmap(bitmap);
         let _ = DeleteObject(bitmap.into());
-        let image = pixels?;
+        let image = trim_excess_padding(pixels?);
         encode_png(&image)
     }
+}
+
+/// Crops away oversized transparent margins when Windows centers a small
+/// legacy icon inside a large 256×256 canvas, keeping a square with ~4% margin.
+fn trim_excess_padding(image: Rgba) -> Rgba {
+    let (w, h) = (image.width as usize, image.height as usize);
+    if w != h || w < 64 {
+        return image;
+    }
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (w, h, 0usize, 0usize);
+    for y in 0..h {
+        for x in 0..w {
+            if image.pixels[(y * w + x) * 4 + 3] > 16 {
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    if min_x > max_x || min_y > max_y {
+        return image;
+    }
+    let bw = max_x - min_x + 1;
+    let bh = max_y - min_y + 1;
+    let content = bw.max(bh);
+    // Only trim when the visible icon uses less than 72% of the canvas.
+    if content * 100 >= w * 72 {
+        return image;
+    }
+    let pad = (content / 16).max(2);
+    let side = (content + pad * 2).min(w);
+    let cx = (min_x + max_x) / 2;
+    let cy = (min_y + max_y) / 2;
+    let sx = cx.saturating_sub(side / 2).min(w - side);
+    let sy = cy.saturating_sub(side / 2).min(h - side);
+    let mut out = Vec::with_capacity(side * side * 4);
+    for y in sy..sy + side {
+        let row = (y * w + sx) * 4;
+        out.extend_from_slice(&image.pixels[row..row + side * 4]);
+    }
+    Rgba { width: side as u32, height: side as u32, pixels: out }
 }
 
 /// The bitmap's pixels as straight (not premultiplied) RGBA, top row first.

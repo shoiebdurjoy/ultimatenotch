@@ -33,8 +33,8 @@ const SIZES_MAX = 50;
 const IDLE_HIDE_MS = 60_000;
 /** The window's width the Dock may fill (its window is 1200 px wide). */
 const ROOM = 1160;
-/** Width the Dock takes besides its icons: Start, the ^, dividers, padding. */
-const CHROME = 150;
+/** Width the Dock takes besides its icons: Start, tray, clock, Show Desktop, dividers. */
+const CHROME = 210;
 
 /**
  * The icons' size at rest for `count` apps: `max` while they fit, then
@@ -186,15 +186,21 @@ const setPins = (change: (names: string[]) => string[]) =>
     widgets: { ...s.widgets, dockApps: change(s.widgets.dockApps) },
   })).catch(() => {});
 
-/** The screen's pixel ratio, again when the Dock moves to another screen. */
-function useDpr(): number {
-  const [dpr, setDpr] = useState(() => window.devicePixelRatio || 1);
+/** Lightweight clock for the Dock's right end, like Windows' taskbar. */
+function useDockClock(): { time: string; date: string } {
+  const fmt = () => {
+    const now = new Date();
+    return {
+      time: now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+      date: now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }),
+    };
+  };
+  const [clock, setClock] = useState(fmt);
   useEffect(() => {
-    const update = () => setDpr(window.devicePixelRatio || 1);
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
+    const timer = setInterval(() => setClock(fmt()), 15_000);
+    return () => clearInterval(timer);
   }, []);
-  return dpr;
+  return clock;
 }
 
 function useWindows(): DockWindow[] {
@@ -244,6 +250,7 @@ function Icon({
   bouncing,
   pointer,
   onOpen,
+  onNewWindow,
   onHover,
   onMenu,
   onDrag,
@@ -254,6 +261,7 @@ function Icon({
   bouncing: boolean;
   pointer: MotionValue<number>;
   onOpen: (tile: Tile) => void;
+  onNewWindow: (tile: Tile) => void;
   onHover: (tile: Tile | null, el: HTMLElement | null) => void;
   onMenu: (tile: Tile, el: HTMLElement) => void;
   onDrag: (on: boolean) => void;
@@ -277,8 +285,6 @@ function Icon({
     return base + (peak - base) * (0.5 - 0.5 * Math.cos(Math.PI * t));
   });
   const size = useSpring(target, { stiffness: 420, damping: 32, mass: 0.4 });
-  const bigOpacity = useTransform(size, (v) => (v > baseRef.current + 1.5 ? 1 : 0));
-  const dpr = useDpr();
 
   const down = (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 || !tile.isPinned) return;
@@ -330,6 +336,12 @@ function Icon({
         }
         onOpen(tile);
       }}
+      onAuxClick={(e) => {
+        if (e.button === 1) {
+          e.preventDefault();
+          onNewWindow(tile);
+        }
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         onMenu(tile, e.currentTarget);
@@ -356,15 +368,16 @@ function Icon({
         {failed || !tile.icon ? (
           <span className="dock-letter">{tile.name.slice(0, 1).toUpperCase()}</span>
         ) : (
-          <>
-            {/* At rest: drawn by Windows at exactly this size, no resampling. */}
-            <img src={sized(tile.icon, base * dpr)} alt="" draggable={false} decoding="async" onError={() => setFailed(true)} />
-            {/* Magnified: the 256 px drawing fades in on top, sharp as it grows. */}
-            <motion.img className="dock-face-big" src={hd(tile.icon)} alt="" draggable={false} decoding="async" style={{ opacity: bigOpacity }} />
-          </>
+          <img src={hd(tile.icon)} alt="" draggable={false} decoding="async" onError={() => setFailed(true)} />
         )}
       </motion.span>
-      {running && <motion.span className="dock-dot" initial={{ opacity: 0, scale: 0 }} animate={{ opacity: 1, scale: 1 }} />}
+      {running && (
+        <motion.span
+          className={`dock-dot${tile.windows.length > 1 ? " dock-dot--multi" : ""}`}
+          initial={{ opacity: 0, scale: 0 }}
+          animate={{ opacity: 1, scale: 1 }}
+        />
+      )}
     </motion.button>
   );
 }
@@ -375,6 +388,7 @@ export function Dock() {
   const theme = settings.widgets.dockTheme;
   const [apps, setApps] = useState<LauncherApp[]>([]);
   const windows = useWindows();
+  const clock = useDockClock();
   // The app under the pointer, and where its window list goes.
   const [hover, setHover] = useState<{ key: string; x: number } | null>(null);
   const [menu, setMenu] = useState<{ key: string; x: number } | null>(null);
@@ -692,6 +706,15 @@ export function Dock() {
     setMenu(null);
   };
 
+  const launchNew = (tile: Tile) => {
+    setMenu(null);
+    if (!tile.app && !tile.path) return;
+    const key = tile.key;
+    setBouncing((b) => ({ ...b, [key]: Date.now() }));
+    if (tile.app) launchApp(tile.app.key).catch(() => {});
+    else invoke("dock_open_path", { path: tile.path }).catch(() => {});
+  };
+
   const open = (tile: Tile) => {
     setMenu(null);
     if (tile.windows.length > 0) {
@@ -699,11 +722,8 @@ export function Dock() {
       const i = tile.windows.findIndex((w) => w.active);
       const target = i >= 0 && tile.windows.length > 1 ? tile.windows[(i + 1) % tile.windows.length] : tile.windows[0];
       invoke("dock_focus", { id: target.id }).catch(() => {});
-    } else if (tile.app || tile.path) {
-      const key = tile.key;
-      setBouncing((b) => ({ ...b, [key]: Date.now() }));
-      if (tile.app) launchApp(tile.app.key).catch(() => {});
-      else invoke("dock_open_path", { path: tile.path }).catch(() => {});
+    } else {
+      launchNew(tile);
     }
   };
 
@@ -771,9 +791,36 @@ export function Dock() {
         <button className="dock-pop-row" onClick={() => open(menuTile)}>
           <span>{menuTile.windows.length > 0 ? "Show" : "Open"}</span>
         </button>
+        {menuTile.windows.length > 0 && (menuTile.app || menuTile.path) && (
+          <button className="dock-pop-row" onClick={() => launchNew(menuTile)}>
+            <span>New window</span>
+          </button>
+        )}
+        {menuTile.windows.length > 0 && (
+          <button
+            className="dock-pop-row"
+            onClick={() => {
+              menuTile.windows.forEach((w) => invoke("dock_minimize_window", { id: w.id }).catch(() => {}));
+              setMenu(null);
+            }}
+          >
+            <span>Minimize</span>
+          </button>
+        )}
         {(menuTile.app || menuTile.pinName) && (
           <button className="dock-pop-row" onClick={() => pin(menuTile, !menuTile.isPinned)}>
             <span>{menuTile.isPinned ? "Remove from Dock" : "Keep in Dock"}</span>
+          </button>
+        )}
+        {menuTile.windows.length > 0 && (
+          <button
+            className="dock-pop-row dock-pop-row--danger"
+            onClick={() => {
+              menuTile.windows.forEach((w) => invoke("dock_close_window", { id: w.id }).catch(() => {}));
+              setMenu(null);
+            }}
+          >
+            <span>{menuTile.windows.length > 1 ? `Close all (${menuTile.windows.length})` : "Close window"}</span>
           </button>
         )}
       </>,
@@ -793,23 +840,35 @@ export function Dock() {
           )}
         </div>
         {hovered.windows.slice(0, 8).map((w) => (
-          <button
-            key={w.id}
-            className={`dock-pop-row ${w.active ? "dock-pop-row--on" : ""}`}
-            onClick={() => {
-              invoke("dock_focus", { id: w.id }).catch(() => {});
-              setHover(null);
-            }}
-          >
-            <img src={w.icon} alt="" draggable={false} />
-            <span>{w.title || hovered.name}</span>
-          </button>
+          <div key={w.id} className={`dock-pop-win ${w.active ? "dock-pop-row--on" : ""}`}>
+            <button
+              className="dock-pop-row dock-pop-win-btn"
+              onClick={() => {
+                invoke("dock_focus", { id: w.id }).catch(() => {});
+                setHover(null);
+              }}
+            >
+              <img src={hd(w.icon)} alt="" draggable={false} />
+              <span>{w.title || hovered.name}</span>
+            </button>
+            <button
+              className="dock-pop-close"
+              title="Close window"
+              aria-label="Close window"
+              onClick={(e) => {
+                e.stopPropagation();
+                invoke("dock_close_window", { id: w.id }).catch(() => {});
+              }}
+            >
+              ✕
+            </button>
+          </div>
         ))}
       </>,
     );
   }
 
-  const icon = (t: Tile) => <Icon key={t.key} tile={t} bouncing={t.key in bouncing} pointer={pointer} onOpen={open} onHover={onHover} onMenu={onMenu} onDrag={setDragging} base={base} />;
+  const icon = (t: Tile) => <Icon key={t.key} tile={t} bouncing={t.key in bouncing} pointer={pointer} onOpen={open} onNewWindow={launchNew} onHover={onHover} onMenu={onMenu} onDrag={setDragging} base={base} />;
 
   return (
     <>
@@ -856,7 +915,23 @@ export function Dock() {
           <AnimatePresence initial={false}>{tiles.recent.map(icon)}</AnimatePresence>
         </div>
         <div className="dock-end">
-          <motion.button className="dock-start dock-tray dock-quick" title="Quick Settings: Wi-Fi, sound, Bluetooth" aria-label="Quick Settings" whileTap={{ scale: 0.9 }} transition={spring} onClick={() => invoke("dock_quick_settings").catch(() => {})}>
+          <motion.button
+            className="dock-start dock-tray dock-quick"
+            title="Quick Settings · scroll to change volume · right-click to mute"
+            aria-label="Quick Settings"
+            whileTap={{ scale: 0.9 }}
+            transition={spring}
+            onClick={() => invoke("dock_quick_settings").catch(() => {})}
+            onWheel={(e) => {
+              e.preventDefault();
+              invoke("dock_volume_step", { delta: e.deltaY < 0 ? 4 : -4 }).catch(() => {});
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              invoke("dock_toggle_mute").catch(() => {});
+            }}
+          >
             <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
               <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 15.9a5 5 0 0 1 6.8 0" />
               <circle cx="12" cy="19" r="1.4" fill="currentColor" />
@@ -893,6 +968,20 @@ export function Dock() {
               <path fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" d="M6 15l6-6 6 6" />
             </svg>
           </motion.button>
+          <button
+            className="dock-clock"
+            title={`${clock.date} · click for Quick Settings`}
+            onClick={() => invoke("dock_quick_settings").catch(() => {})}
+          >
+            <span className="dock-clock-time">{clock.time}</span>
+            <span className="dock-clock-date">{clock.date}</span>
+          </button>
+          <button
+            className="dock-desktop"
+            title="Show desktop (Win+D)"
+            aria-label="Show desktop"
+            onClick={() => invoke("dock_show_desktop").catch(() => {})}
+          />
         </div>
       </motion.div>
     </>
