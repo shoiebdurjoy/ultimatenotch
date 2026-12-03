@@ -644,11 +644,14 @@ export function Dock() {
         }
         return;
       }
-      const rects: number[][] = [[pill.left, pill.top, pill.width, pill.height, radius]];
+      // Pad the Win32 region by 8 px around the pill so GDI's 1-bit rounded
+      // mask never chops through WebView2's antialiased border or drop shadow.
+      const pad = 8;
+      const rects: number[][] = [[pill.left - pad, pill.top - pad, pill.width + pad * 2, pill.height + pad * 2, radius + pad]];
       // The edge under it stays live, so resting there keeps it up.
-      if (settings.widgets.dockAutoHide) rects.push([pill.left, window.innerHeight - 3, pill.width, 3, 0]);
-      if (dragging) rects.push([pill.left, 0, pill.width, pill.top + radius, 0]);
-      else if (hot) rects.push([pill.left, pill.top - LIFT, pill.width, LIFT + radius, 0]);
+      if (settings.widgets.dockAutoHide) rects.push([pill.left - pad, window.innerHeight - 3, pill.width + pad * 2, 3, 0]);
+      if (dragging) rects.push([pill.left - pad, 0, pill.width + pad * 2, pill.top + radius, 0]);
+      else if (hot) rects.push([pill.left - pad, pill.top - LIFT, pill.width + pad * 2, LIFT + radius, 0]);
       const pop = popRef.current;
       const at = tray ?? menu ?? hover;
       if (pop && at) {
