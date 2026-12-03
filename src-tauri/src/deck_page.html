@@ -339,12 +339,16 @@ const pad=document.getElementById("pad");
 // sub-pixel steps sent as sixteenths of a point, and a flick keeps gliding
 // and eases out. The PC scales points to the monitor under the pointer.
 // Frames run only while a finger or a glide is moving (battery).
-let dx=0,dy=0,sy=0,last=null,start=0,moved=0,fingers=0,trail=[],glide=null,raf=0,inflight=0,stopTap=false,lastTap=0,swipeX=0,swipeY=0,multiTouch=false,dragLockTimer=0,touchCount=0;
+// ---- Trackpad: real libinput / MacBook tap-and-drag state machine.
+// Tap 1 waits 180 ms before firing a click: if Tap 2 lands in that window,
+// sliding starts a pure LEFTDOWN drag (never triggers Windows double-click!),
+// while a quick Tap 2 lift fires a real double-click.
+let dx=0,dy=0,sy=0,last=null,start=0,moved=0,fingers=0,trail=[],glide=null,raf=0,inflight=0,stopTap=false,swipeX=0,swipeY=0,multiTouch=false,dragLockTimer=0,touchCount=0,tapTimer=0,pendingSecond=false,dragStartTimer=0;
 const SPEED=1.25,FRICTION=325;
 const gain=v=>{const p=Math.pow(v,1.4);return 0.85+3.4*p/(p+0.75)};
 const quick=(a,q)=>{const target=base+"/"+a+(q?"?"+q:""),c=new AbortController(),t=setTimeout(()=>c.abort(),1500);inflight++;return fetch(target,{method:"POST",signal:c.signal,headers:signed("POST",target)}).catch(()=>{}).finally(()=>{clearTimeout(t);inflight--})};
-const startDrag=()=>{clearTimeout(dragLockTimer);if(dragHeld)return;dragHeld=true;pad.classList.add("drag");buzz();send("down")};
-const endDrag=()=>{clearTimeout(dragLockTimer);if(!dragHeld)return;dragHeld=false;pad.classList.remove("drag");send("up")};
+const startDrag=()=>{clearTimeout(dragLockTimer);clearTimeout(dragStartTimer);pendingSecond=false;if(dragHeld)return;dragHeld=true;pad.classList.add("drag");buzz();send("down")};
+const endDrag=()=>{clearTimeout(dragLockTimer);clearTimeout(dragStartTimer);pendingSecond=false;if(!dragHeld)return;dragHeld=false;pad.classList.remove("drag");send("up")};
 const touchPos=e=>{if(e.touches.length>=2){const a=e.touches[0],b=e.touches[1];return{x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,t:e.timeStamp}}const t=e.touches[0];return{x:t.clientX,y:t.clientY,t:e.timeStamp}};
 const pump=()=>{if(!raf)raf=requestAnimationFrame(frame)};
 let prevT=0;
@@ -358,11 +362,12 @@ function frame(t){raf=0;const dt=prevT?Math.min(t-prevT,50):16;prevT=t;
  if(glide||Math.abs(dx)>=1/16||Math.abs(dy)>=1/16||Math.abs(sy)>=1)pump();else prevT=0}
 pad.addEventListener("touchstart",e=>{e.preventDefault();padTouching=true;clearTimeout(padLiftTimer);clearTimeout(dragLockTimer);stopTap=stopTap||!!glide;glide=null;
  fingers=Math.max(fingers,e.touches.length);touchCount=e.touches.length;
- if(e.touches.length>=2){multiTouch=true;dx=0;dy=0}
+ if(e.touches.length>=2){if(tapTimer){clearTimeout(tapTimer);tapTimer=0}clearTimeout(dragStartTimer);pendingSecond=false;multiTouch=true;dx=0;dy=0}
  last=touchPos(e);trail=[];
- if(e.touches.length===1&&!multiTouch){const now=Date.now();start=now;moved=0;swipeX=0;swipeY=0;
-  // Double-tap & hold starts Drag / Select (and touching again during drag-lock continues dragging across monitors).
-  if(!dragHeld&&now-lastTap<280){startDrag()}}
+ if(e.touches.length===1&&!multiTouch){start=Date.now();moved=0;swipeX=0;swipeY=0;
+  // Second tap landed inside the 180 ms tap window: hold off Tap 1's click!
+  // Sliding now becomes a pure drag (no double-click); lifting fast becomes a double-click.
+  if(!dragHeld&&tapTimer){clearTimeout(tapTimer);tapTimer=0;pendingSecond=true;dragStartTimer=setTimeout(()=>{if(pendingSecond&&padTouching)startDrag()},220)}}
  else{swipeX=0;swipeY=0}
  pump()},{passive:false});
 pad.addEventListener("touchmove",e=>{e.preventDefault();
@@ -373,25 +378,34 @@ pad.addEventListener("touchmove",e=>{e.preventDefault();
  if(e.touches.length>=3){swipeX+=mx;swipeY+=my;return}
  // Once a gesture became multi-touch (2-finger scroll), never leak cursor movement even if one finger lifts early.
  if(multiTouch){if(e.touches.length===2){const os=my*2.6;sy+=os;trail.push({t:e.timeStamp,x:0,y:0,s:os});while(trail.length&&e.timeStamp-trail[0].t>90)trail.shift();pump()}return}
+ // While deciding between double-click and drag, hold cursor steady so double-click never jitters off target
+ // and LEFTDOWN always reaches Windows before the first drag movement.
+ if(pendingSecond){if(moved>=6)startDrag();return}
  const g=gain(Math.hypot(mx,my)/ms)*SPEED,ox=mx*g,oy=my*g;dx+=ox;dy+=oy;
  trail.push({t:e.timeStamp,x:ox,y:oy,s:0});while(trail.length&&e.timeStamp-trail[0].t>90)trail.shift();pump()},{passive:false});
 pad.addEventListener("touchend",e=>{e.preventDefault();
  if(e.touches.length){touchCount=e.touches.length;last=touchPos(e);trail=[];return}
+ clearTimeout(dragStartTimer);
  const now=e.timeStamp,recent=trail.filter(p=>now-p.t<=90);
  if(fingers>=3){
   if(Math.hypot(swipeX,swipeY)<18&&Date.now()-start<260){buzz();send("key","k=copy");toast("Copied")}
   else if(Math.abs(swipeY)>Math.abs(swipeX)&&Math.abs(swipeY)>40){buzz();send("key",swipeY>0?"k=desktop":"k=alttab")}
   else if(Math.abs(swipeX)>40){buzz();send("key",swipeX>0?"k=paste":"k=undo");toast(swipeX>0?"Pasted":"Undo")}
+ }else if(pendingSecond){
+  // Quick second tap without dragging = real double-click!
+  pendingSecond=false;buzz();send("click").then(()=>setTimeout(()=>send("click"),55));
  }else if(dragHeld){
-  // Quick tap without moving ends drag (or completes double-click); after moving, keep drag-lock 450 ms so you can re-anchor to drag across monitors!
-  if(moved<8&&Date.now()-start<220){endDrag();lastTap=0}
+  // Quick tap without moving drops immediately; after dragging, 450 ms drag-lock lets you re-anchor across monitors!
+  if(moved<8&&Date.now()-start<220){endDrag()}
   else{dragLockTimer=setTimeout(endDrag,450)}
  }else{
   if(recent.length>=2&&last&&now-last.t<45){const span=Math.max(now-recent[0].t,16);let x=0,y=0,s=0;recent.forEach(p=>{x+=p.x;y+=p.y;s+=p.s});
    const v={x:multiTouch?0:x/span,y:multiTouch?0:y/span,s:s/span};if(Math.hypot(v.x,v.y)>0.35||Math.abs(v.s)>0.6)glide=v}
-  if(!stopTap&&Date.now()-start<220&&moved<10){buzz();if(fingers===2){send("right")}else{send("click");lastTap=Date.now()}}
+  if(!stopTap&&Date.now()-start<220&&moved<10){buzz();
+   if(fingers===2){send("right")}
+   else{tapTimer=setTimeout(()=>{tapTimer=0;send("click")},180)}}
  }
  last=null;fingers=0;touchCount=0;multiTouch=false;trail=[];stopTap=false;pump();
  padTouching=false;if(padPeek){clearTimeout(padLiftTimer);padLiftTimer=setTimeout(()=>fetchScreen(480),120)}},{passive:false});
-pad.addEventListener("touchcancel",()=>{endDrag();padTouching=false;stopTap=false;moved=0;last=null;fingers=0;touchCount=0;multiTouch=false;trail=[];glide=null});
+pad.addEventListener("touchcancel",()=>{if(tapTimer){clearTimeout(tapTimer);tapTimer=0}endDrag();padTouching=false;stopTap=false;moved=0;last=null;fingers=0;touchCount=0;multiTouch=false;trail=[];glide=null});
 </script></body></html>
