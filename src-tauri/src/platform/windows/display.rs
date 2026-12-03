@@ -297,15 +297,35 @@ fn monitor_dpi(monitor: HMONITOR) -> Option<u32> {
     }
 }
 
+/// Maps a virtual-desktop pixel `(x, y)` to Windows' `0..=65535` normalized
+/// `MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK` coordinates (handles
+/// multi-monitor setups including monitors at negative coordinates).
+pub fn virtual_desktop_abs(x: i32, y: i32, vx: i32, vy: i32, vw: i32, vh: i32) -> (i32, i32) {
+    let vw = vw.max(2);
+    let vh = vh.max(2);
+    let cx = x.clamp(vx, vx + vw - 1) - vx;
+    let cy = y.clamp(vy, vy + vh - 1) - vy;
+    let ax = (i64::from(cx) * 65535 + i64::from(vw - 1) / 2) / i64::from(vw - 1);
+    let ay = (i64::from(cy) * 65535 + i64::from(vh - 1) / 2) / i64::from(vh - 1);
+    (ax as i32, ay as i32)
+}
+
 /// Smoothly interpolates incoming Wi-Fi trackpad deltas across monitor refresh
-/// frames (~240 Hz while moving, 0% CPU via Condvar when idle) so jittery
-/// 30-60 Hz Wi-Fi packets glide like a native high-refresh-rate mouse.
+/// frames (~240 Hz while moving, 0% CPU via Condvar when idle) using real
+/// `SendInput(MOUSEEVENTF_MOVE | ABSOLUTE | VIRTUALDESK)` so drag-and-drop,
+/// marquee file selection, and multi-monitor dragging work like a real mouse.
 fn glide(dx: i32, dy: i32) {
     use std::sync::{Condvar, LazyLock, Mutex};
     use std::time::Duration;
     use windows::Win32::Foundation::POINT;
     use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
-    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT,
+        SendInput,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    };
 
     struct Pending {
         x: f64,
@@ -346,7 +366,25 @@ fn glide(dx: i32, dy: i32) {
                         let mut at = POINT::default();
                         unsafe {
                             if GetCursorPos(&mut at).is_ok() {
-                                let _ = SetCursorPos(at.x + ix, at.y + iy);
+                                let vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+                                let vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+                                let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+                                let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+                                let (ax, ay) = virtual_desktop_abs(at.x + ix, at.y + iy, vx, vy, vw, vh);
+                                let input = INPUT {
+                                    r#type: INPUT_MOUSE,
+                                    Anonymous: INPUT_0 {
+                                        mi: MOUSEINPUT {
+                                            dx: ax,
+                                            dy: ay,
+                                            mouseData: 0,
+                                            dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                                            time: 0,
+                                            dwExtraInfo: 0,
+                                        },
+                                    },
+                                };
+                                SendInput(&[input], size_of::<INPUT>() as i32);
                             }
                         }
                     }
@@ -648,6 +686,16 @@ mod tests {
         assert_eq!(percent(0, 50, 100), 50);
         assert_eq!(percent(10, 10, 20), 0);
         assert_eq!(percent(0, 2, 3), 67);
+    }
+
+    #[test]
+    fn virtual_desktop_maps_multi_monitor_coordinates() {
+        // Two 1920x1080 monitors side by side, left monitor at x = -1920..0, primary at 0..1920.
+        assert_eq!(virtual_desktop_abs(-1920, 0, -1920, 0, 3840, 1080), (0, 0));
+        assert_eq!(virtual_desktop_abs(1919, 1079, -1920, 0, 3840, 1080), (65535, 65535));
+        // Primary monitor origin sits right in the middle of the virtual desktop.
+        let (mx, my) = virtual_desktop_abs(0, 540, -1920, 0, 3840, 1080);
+        assert!((mx - 32776).abs() <= 2 && (my - 32798).abs() <= 2);
     }
 
     #[test]
