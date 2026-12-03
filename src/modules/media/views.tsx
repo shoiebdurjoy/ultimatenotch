@@ -504,6 +504,8 @@ function Player({ state, accent }: { state: MediaState; accent: string }) {
   const t = useT().media;
   const clock = usePlaybackClock(state);
   const lines = useLyrics(state);
+  const hadLyrics = useRef(false);
+  if (lines !== undefined) hadLyrics.current = !!lines;
   const swipe = useSourceSwipe(state);
   return (
     <div className="media-expanded" style={accentStyle(accent)} onWheel={swipe}>
@@ -525,7 +527,11 @@ function Player({ state, accent }: { state: MediaState; accent: string }) {
         </div>
         <Sources state={state} />
       </div>
-      {lines && <Lyrics key={trackKey(state)} lines={lines} clock={clock} canSeek={state.canSeek} />}
+      {lines ? (
+        <Lyrics key={trackKey(state)} lines={lines} clock={clock} canSeek={state.canSeek} />
+      ) : lines === undefined && hadLyrics.current ? (
+        <div className="media-lyrics" aria-hidden="true" />
+      ) : null}
     </div>
   );
 }

@@ -21,12 +21,13 @@ const spring = (stiffness: number, damping: number, mass?: number): Spring => ({
 });
 
 export const SPRINGS = {
-  widthOpen: spring(400, 31),
-  widthClose: spring(400, 40),
-  heightOpen: spring(450, 29),
-  heightClose: spring(450, 40),
-  radius: spring(1000, 40),
-  y: spring(550, 45, 0.8),
+  // Critically-damped silk (ζ ≈ 0.95–1.0): liquid morph without overshoot or text shake.
+  widthOpen: spring(380, 37),
+  widthClose: spring(380, 39),
+  heightOpen: spring(400, 38),
+  heightClose: spring(400, 40),
+  radius: spring(600, 48),
+  y: spring(460, 42, 0.8),
 } as const;
 
 /** Durations in seconds. */

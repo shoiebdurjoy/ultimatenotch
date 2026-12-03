@@ -217,13 +217,13 @@ function viewFor(
 /** A closed island this long asks for low memory. */
 const LOW_MEMORY_AFTER_MS = 4000;
 
-const ENTER: Record<Surface, { blur: number; scale: number }> = {
-  hidden: { blur: 0, scale: 1 },
-  idle: { blur: 0, scale: 1 },
-  activity: { blur: 8, scale: 1 },
-  peek: { blur: 8, scale: 1 },
-  expanded: { blur: 0, scale: 0.98 },
-  launcher: { blur: 0, scale: 0.98 },
+const ENTER: Record<Surface, { blur: number; scale: number; y: number }> = {
+  hidden: { blur: 0, scale: 1, y: 0 },
+  idle: { blur: 0, scale: 1, y: 0 },
+  activity: { blur: 6, scale: 1, y: 2 },
+  peek: { blur: 6, scale: 1, y: 2 },
+  expanded: { blur: 0, scale: 1, y: 2 },
+  launcher: { blur: 0, scale: 1, y: 2 },
 };
 
 export function Island() {
@@ -617,7 +617,12 @@ export function Island() {
   // The controls are always offered: the open panel always has its tabs.
   const showTabs = surface === "expanded";
   useControlsRefresh(surface === "expanded", surface === "expanded" && state.tab === "controls");
-  let size = mediaSize(surface, media.state, lyricsKind(lyrics));
+  // While a new song's lyrics are still loading (`undefined`), hold the previous lyrics width
+  // so changing tracks never slams the notch shut and bounces back open.
+  const lastLyricsKind = useRef<"word" | "phrase" | null>(null);
+  const currentLyricsKind = lyrics === undefined ? lastLyricsKind.current : lyricsKind(lyrics);
+  if (lyrics !== undefined) lastLyricsKind.current = currentLyricsKind;
+  let size = mediaSize(surface, media.state, currentLyricsKind);
   if (surface === "peek" && state.peek?.id.startsWith(SYSTEM_PEEK_PREFIX)) size = systemPeekSize(systemPeek);
   if (surface === "idle" && companion.idleSize) size = companion.idleSize;
   if (gaming) size = GAME_STRIP_SIZE;
@@ -695,7 +700,14 @@ export function Island() {
     companion.tools,
   );
   const content = risen ? view.content : null;
-  const ease = [0.33, 1, 0.68, 1] as const;
+  const ease = [0.22, 1, 0.36, 1] as const;
+  const enter = ENTER[surface];
+  const contentInitial = enter.blur
+    ? { opacity: 0, y: enter.y, scale: enter.scale, filter: `blur(${enter.blur}px)` }
+    : { opacity: 0, y: enter.y };
+  const contentAnimate = enter.blur
+    ? { opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }
+    : { opacity: 1, y: 0 };
 
   return (
     <div className="island-stage">
@@ -714,9 +726,9 @@ export function Island() {
             <motion.div
               key="tabs"
               className="island-view"
-              style={{ width: viewSize.width, height: TAB_BAR_HEIGHT, x: "-50%" }}
+              style={{ left: 0, right: 0, height: TAB_BAR_HEIGHT }}
               initial={{ opacity: 0 }}
-              animate={{ opacity: 1, transition: { duration: DURATIONS.contentIn * timeScale, delay: DURATIONS.contentInDelay * timeScale } }}
+              animate={{ opacity: 1, transition: { duration: DURATIONS.contentIn * timeScale, delay: DURATIONS.contentInDelay * timeScale, ease } }}
               exit={{ opacity: 0, transition: { duration: DURATIONS.contentOut * timeScale } }}
             >
               <TabBar
@@ -737,12 +749,9 @@ export function Island() {
               key={view.key}
               className="island-view"
               style={{ top: tabOffset, width: viewSize.width, height: viewSize.height - tabOffset, x: "-50%" }}
-              initial={{ opacity: 0, y: 4, scale: ENTER[surface].scale, filter: `blur(${ENTER[surface].blur}px)` }}
+              initial={contentInitial}
               animate={{
-                opacity: 1,
-                y: 0,
-                scale: 1,
-                filter: "blur(0px)",
+                ...contentAnimate,
                 transition: {
                   duration: DURATIONS.contentIn * timeScale,
                   delay: DURATIONS.contentInDelay * timeScale,
