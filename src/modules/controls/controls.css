@@ -538,6 +538,110 @@
   border-radius: 6px;
 }
 
+/* Split interactive radio tiles (icon toggles radio; text + chevron expands drawer). */
+.ctl-toggle {
+  padding: 0 8px 0 10px;
+  gap: 8px;
+  min-width: 0;
+}
+.ctl-toggle--open {
+  background: rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 0 0 1px rgba(10, 132, 255, 0.45);
+}
+.ctl-toggle-icon {
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.ctl-toggle-more {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ctl-toggle-text {
+  min-width: 0;
+}
+.ctl-toggle-state {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Ethernet tile alongside Wi-Fi & Bluetooth. */
+.ctl-eth {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0.85;
+  min-width: 0;
+  height: 48px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 16px;
+  corner-shape: squircle;
+  background: #141417;
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+.ctl-eth:hover {
+  background: #1c1c20;
+}
+.ctl-eth--on .ctl-toggle-icon {
+  background: #30d158;
+  color: #fff;
+  box-shadow: 0 0 12px rgba(48, 209, 88, 0.4);
+}
+
+.ctl-caption-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ctl-link {
+  border: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: transparent;
+  color: #64b5ff;
+  font: 600 11px var(--font-ui);
+  cursor: pointer;
+}
+.ctl-link:hover {
+  background: rgba(100, 181, 255, 0.14);
+}
+.ctl-meta {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.ctl-check {
+  color: #0a84ff;
+  font-weight: 700;
+  font-size: 12px;
+}
+.ctl-empty {
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--text-3);
+  text-align: center;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ctl-toggle,
   .ctl-chip,

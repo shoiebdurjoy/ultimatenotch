@@ -1,7 +1,7 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import * as ctl from "../../ipc/controls";
-import type { Controls, PowerMode, RadioKind } from "../../ipc/controls";
+import type { BtDevice, Controls, NetworkPanel, PowerMode, RadioKind } from "../../ipc/controls";
 import { toggleMic } from "../../ipc/mic";
 import { useMic } from "../mic/store";
 import { levelAt, shownLevel } from "./format";
@@ -20,35 +20,60 @@ const RADIOS: Record<RadioKind, { label: string; icon: ReactNode }> = {
   bluetooth: { label: "Bluetooth", icon: <BluetoothIcon size={17} /> },
 };
 
-function Toggle({ kind, on }: { kind: RadioKind; on: boolean }) {
+function Toggle({
+  kind,
+  on,
+  subtitle,
+  open,
+  onExpand,
+}: {
+  kind: RadioKind;
+  on: boolean;
+  subtitle?: string | null;
+  open: boolean;
+  onExpand: () => void;
+}) {
   const t = useT().controls;
   const [pending, setPending] = useState<boolean | null>(null);
   const shown = pending ?? on;
+  const toggleRadio = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setPending(!shown);
+    ctl
+      .setRadio(kind, !shown)
+      .catch(ignore)
+      .finally(() => {
+        refreshControls();
+        // The radio takes a moment to report its new state.
+        setTimeout(() => setPending(null), 1500);
+      });
+  };
   return (
-    <motion.button
-      className={`ctl-toggle ${shown ? "ctl-toggle--on" : ""}`}
-      aria-pressed={shown}
-      whileTap={{ scale: 0.96 }}
-      transition={spring}
-      onClick={(e) => {
-        e.stopPropagation();
-        setPending(!shown);
-        ctl
-          .setRadio(kind, !shown)
-          .catch(ignore)
-          .finally(() => {
-            refreshControls();
-            // The radio takes a moment to report its new state.
-            setTimeout(() => setPending(null), 1500);
-          });
-      }}
-    >
-      <span className="ctl-toggle-icon">{RADIOS[kind].icon}</span>
-      <span className="ctl-toggle-text">
-        <span className="ctl-toggle-label">{RADIOS[kind].label}</span>
-        <span className="ctl-toggle-state">{shown ? t.on : t.off}</span>
-      </span>
-    </motion.button>
+    <div className={`ctl-toggle ${shown ? "ctl-toggle--on" : ""} ${open ? "ctl-toggle--open" : ""}`}>
+      <motion.button
+        className="ctl-toggle-icon"
+        aria-pressed={shown}
+        title={`${RADIOS[kind].label}: ${shown ? t.on : t.off}`}
+        whileTap={{ scale: 0.9 }}
+        transition={spring}
+        onClick={toggleRadio}
+      >
+        {RADIOS[kind].icon}
+      </motion.button>
+      <button
+        className="ctl-toggle-more"
+        onClick={(e) => {
+          e.stopPropagation();
+          onExpand();
+        }}
+      >
+        <span className="ctl-toggle-text">
+          <span className="ctl-toggle-label">{RADIOS[kind].label}</span>
+          <span className="ctl-toggle-state">{shown ? (subtitle || t.on) : t.off}</span>
+        </span>
+        <Chevron open={open} />
+      </button>
+    </div>
   );
 }
 
@@ -108,6 +133,13 @@ function PillSlider({
         if (!dragging) return;
         setDragging(false);
         set(e, true);
+      }}
+      onWheel={(e) => {
+        e.stopPropagation();
+        const step = e.deltaY < 0 ? 4 : -4;
+        const next = Math.min(Math.max(value + step, 0), 100);
+        setLocal({ level: next, at: Date.now() });
+        onLevel(next);
       }}
       onKeyDown={(e) => {
         const step = e.key === "ArrowRight" || e.key === "ArrowUp" ? 5 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -5 : 0;
@@ -290,22 +322,93 @@ function QuickChips() {
   );
 }
 
-/** The Controls tab: radios, audio output, master and app volumes. */
+type Drawer = "wifi" | "bluetooth" | "network" | null;
+
+function formatSpeed(mbps: number | null): string {
+  if (!mbps) return "";
+  return mbps >= 1000 ? `${(mbps / 1000).toFixed(mbps % 1000 === 0 ? 0 : 1)} Gbps` : `${mbps} Mbps`;
+}
+
+function EthernetIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="4" width="16" height="16" rx="3" />
+      <path d="M8 9v3M12 9v3M16 9v3M9 16h6" />
+    </svg>
+  );
+}
+
+/** The Controls tab: radios, network, audio output, master and app volumes. */
 export function ControlsView() {
   const t = useT().controls;
   const controls = useControls();
   const outputsOpen = useOutputsOpen();
   const screen = useScreen();
+  const [drawer, setDrawer] = useState<Drawer>(null);
+  const [net, setNet] = useState<NetworkPanel | null>(null);
+  const [bt, setBt] = useState<BtDevice[] | null>(null);
+  const [connecting, setConnecting] = useState<string | null>(null);
+
+  const loadNet = () => ctl.getNetwork().then(setNet).catch(ignore);
+  const loadBt = () => ctl.getBluetoothDevices().then(setBt).catch(ignore);
+
+  useEffect(() => {
+    loadNet();
+    loadBt();
+  }, []);
+
   if (!controls) return <div className="ctl" />;
   const { radios, outputs, volume, apps } = controls;
   const current = outputs.find((o) => o.default);
+
+  const toggleDrawer = (next: Drawer) => {
+    setOutputsOpen(false);
+    setDrawer((cur) => {
+      const opening = cur === next ? null : next;
+      if (opening === "wifi" || opening === "network") loadNet();
+      if (opening === "bluetooth") loadBt();
+      return opening;
+    });
+  };
+
+  const btConnected = (bt ?? []).filter((d) => d.connected);
+  const btSubtitle = btConnected.length === 1 ? btConnected[0].name : btConnected.length > 1 ? `${btConnected.length} connected` : null;
+  const wifiSubtitle = net?.wifiSsid ? `${net.wifiSsid}${net.wifiSignal != null ? ` · ${net.wifiSignal}%` : ""}` : null;
+  const eth = net?.ethernet ?? null;
 
   return (
     <div className="ctl">
       <div className="ctl-toggles">
         {radios.map((r) => (
-          <Toggle key={r.kind} kind={r.kind} on={r.on} />
+          <Toggle
+            key={r.kind}
+            kind={r.kind}
+            on={r.on}
+            subtitle={r.kind === "wifi" ? wifiSubtitle : btSubtitle}
+            open={drawer === r.kind}
+            onExpand={() => toggleDrawer(r.kind)}
+          />
         ))}
+        {eth && (
+          <motion.button
+            className={`ctl-eth ${eth.up ? "ctl-eth--on" : ""} ${drawer === "network" ? "ctl-toggle--open" : ""}`}
+            title={`${eth.name}${eth.up && eth.speedMbps ? ` · ${formatSpeed(eth.speedMbps)}` : ""}`}
+            whileTap={{ scale: 0.96 }}
+            transition={spring}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleDrawer("network");
+            }}
+          >
+            <span className="ctl-toggle-icon">
+              <EthernetIcon />
+            </span>
+            <span className="ctl-toggle-text">
+              <span className="ctl-toggle-label">Ethernet</span>
+              <span className="ctl-toggle-state">{eth.up ? (formatSpeed(eth.speedMbps) || "Connected") : "Off"}</span>
+            </span>
+          </motion.button>
+        )}
       </div>
 
       <QuickChips />
@@ -317,6 +420,7 @@ export function ControlsView() {
           transition={spring}
           onClick={(e) => {
             e.stopPropagation();
+            setDrawer(null);
             setOutputsOpen(!outputsOpen);
           }}
         >
@@ -355,9 +459,87 @@ export function ControlsView() {
       </div>
 
       <AnimatePresence mode="wait" initial={false}>
-        {outputsOpen ? (
+        {drawer === "wifi" ? (
+          <motion.div key="wifi" className="ctl-section" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.16 }}>
+            <div className="ctl-caption-row">
+              <span className="ctl-caption">Wi-Fi Networks</span>
+              <button className="ctl-link" onClick={(e) => { e.stopPropagation(); ctl.openWindowsSettings("wifi").catch(ignore); }}>Settings ›</button>
+            </div>
+            <div className="ctl-list">
+              {(net?.wifiNetworks ?? []).length === 0 ? (
+                <div className="ctl-empty">No Wi-Fi networks found</div>
+              ) : (
+                (net?.wifiNetworks ?? []).map((w) => (
+                  <button
+                    key={w.ssid}
+                    className={`ctl-output ${w.connected ? "ctl-output--on" : ""}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (w.connected) return;
+                      setConnecting(w.ssid);
+                      ctl.connectWifi(w.ssid).catch(ignore).finally(() => setTimeout(() => { setConnecting(null); loadNet(); }, 1800));
+                    }}
+                  >
+                    <WifiIcon size={14} />
+                    <span className="ctl-output-name">{w.ssid}</span>
+                    <span className="ctl-meta">{connecting === w.ssid ? "…" : `${w.signal}%${w.secured ? " 🔒" : ""}`}</span>
+                    {w.connected && <span className="ctl-check">✓</span>}
+                  </button>
+                ))
+              )}
+            </div>
+          </motion.div>
+        ) : drawer === "bluetooth" ? (
+          <motion.div key="bluetooth" className="ctl-section" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.16 }}>
+            <div className="ctl-caption-row">
+              <span className="ctl-caption">Bluetooth Devices</span>
+              <button className="ctl-link" onClick={(e) => { e.stopPropagation(); ctl.openWindowsSettings("bluetooth").catch(ignore); }}>Settings ›</button>
+            </div>
+            <div className="ctl-list">
+              {(bt ?? []).length === 0 ? (
+                <div className="ctl-empty">No paired Bluetooth devices</div>
+              ) : (
+                (bt ?? []).map((d) => (
+                  <button
+                    key={d.name}
+                    className={`ctl-output ${d.connected ? "ctl-output--on" : ""}`}
+                    onClick={(e) => { e.stopPropagation(); ctl.openWindowsSettings("bluetooth").catch(ignore); }}
+                  >
+                    <BluetoothIcon size={14} />
+                    <span className="ctl-output-name">{d.name}</span>
+                    <span className="ctl-meta">{d.battery != null ? `${d.battery}%` : d.connected ? "Connected" : "Paired"}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          </motion.div>
+        ) : drawer === "network" ? (
+          <motion.div key="network" className="ctl-section" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.16 }}>
+            <div className="ctl-caption-row">
+              <span className="ctl-caption">Network Links</span>
+              <button className="ctl-link" onClick={(e) => { e.stopPropagation(); ctl.openWindowsSettings("ethernet").catch(ignore); }}>Settings ›</button>
+            </div>
+            <div className="ctl-list">
+              {eth && (
+                <button className={`ctl-output ${eth.up ? "ctl-output--on" : ""}`} onClick={(e) => { e.stopPropagation(); ctl.openWindowsSettings("ethernet").catch(ignore); }}>
+                  <EthernetIcon />
+                  <span className="ctl-output-name">{eth.name}</span>
+                  <span className="ctl-meta">{eth.up ? [formatSpeed(eth.speedMbps), eth.ip].filter(Boolean).join(" · ") : "Disconnected"}</span>
+                </button>
+              )}
+              <button className={`ctl-output ${net?.wifiSsid ? "ctl-output--on" : ""}`} onClick={(e) => { e.stopPropagation(); toggleDrawer("wifi"); }}>
+                <WifiIcon size={14} />
+                <span className="ctl-output-name">{net?.wifiSsid ?? "Wi-Fi"}</span>
+                <span className="ctl-meta">{net?.wifiSsid ? [net.wifiSignal != null ? `${net.wifiSignal}%` : "", net.wifiIp].filter(Boolean).join(" · ") : "Not connected"}</span>
+              </button>
+            </div>
+          </motion.div>
+        ) : outputsOpen ? (
           <motion.div key="outputs" className="ctl-section" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.16 }}>
-            <div className="ctl-caption">{t.outputs}</div>
+            <div className="ctl-caption-row">
+              <span className="ctl-caption">{t.outputs}</span>
+              <button className="ctl-link" onClick={(e) => { e.stopPropagation(); ctl.openWindowsSettings("sound").catch(ignore); }}>Settings ›</button>
+            </div>
             <OutputList outputs={outputs} />
           </motion.div>
         ) : (

@@ -280,6 +280,305 @@ pub async fn controls_set_power(mode: PowerMode) -> Result<(), String> {
     platform::set_power_mode(mode)
 }
 
+/// Live Ethernet adapter status for the Controls panel.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EthernetInfo {
+    pub name: String,
+    pub up: bool,
+    pub ip: Option<String>,
+    pub speed_mbps: Option<u64>,
+}
+
+/// A nearby Wi-Fi network discovered by Windows.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiNetwork {
+    pub ssid: String,
+    pub signal: u8,
+    pub connected: bool,
+    pub secured: bool,
+}
+
+/// Mirrors `NetworkPanel` in `src/ipc/controls.ts`.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkPanel {
+    pub ethernet: Option<EthernetInfo>,
+    pub wifi_ssid: Option<String>,
+    pub wifi_signal: Option<u8>,
+    pub wifi_ip: Option<String>,
+    pub wifi_networks: Vec<WifiNetwork>,
+}
+
+/// A paired or connected Bluetooth device for the Controls panel.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BtDevice {
+    pub name: String,
+    pub connected: bool,
+    pub battery: Option<u8>,
+}
+
+#[cfg(windows)]
+fn run_netsh(args: &[&str]) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let out = std::process::Command::new("netsh")
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[cfg(windows)]
+fn read_adapters() -> (Option<EthernetInfo>, Option<String>) {
+    use std::net::Ipv4Addr;
+    use windows::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
+    use windows::Win32::NetworkManagement::IpHelper::{
+        GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER,
+        GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+    use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+    const IF_TYPE_ETHERNET: u32 = 6;
+    const IF_TYPE_WIFI: u32 = 71;
+    const VIRTUAL: [&str; 9] = [
+        "virtual", "hyper-v", "vmware", "virtualbox", "vpn", "tap-", "wireguard", "tailscale", "zerotier",
+    ];
+    let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    let mut size = 16 * 1024u32;
+    let mut buffer: Vec<u64>;
+    loop {
+        buffer = vec![0; (size as usize).div_ceil(8)];
+        let r = unsafe { GetAdaptersAddresses(u32::from(AF_INET.0), flags, None, Some(buffer.as_mut_ptr().cast()), &mut size) };
+        if r == ERROR_BUFFER_OVERFLOW.0 {
+            continue;
+        }
+        if r != 0 {
+            return (None, None);
+        }
+        break;
+    }
+    let mut eth: Option<EthernetInfo> = None;
+    let mut wifi_ip: Option<String> = None;
+    let mut ptr = buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+    unsafe {
+        while let Some(a) = ptr.as_ref() {
+            ptr = a.Next;
+            let desc = a.Description.to_string().unwrap_or_default();
+            let low = desc.to_lowercase();
+            if VIRTUAL.iter().any(|v| low.contains(v)) {
+                continue;
+            }
+            let up = a.OperStatus == IfOperStatusUp;
+            let mut ip = None;
+            let mut u = a.FirstUnicastAddress;
+            while let Some(uni) = u.as_ref() {
+                u = uni.Next;
+                let sa = uni.Address.lpSockaddr;
+                if !sa.is_null() && (*sa).sa_family == AF_INET {
+                    let sin = &*sa.cast::<SOCKADDR_IN>();
+                    let addr = Ipv4Addr::from(u32::from_be(sin.sin_addr.S_un.S_addr));
+                    if !addr.is_link_local() && !addr.is_loopback() {
+                        ip = Some(addr.to_string());
+                        break;
+                    }
+                }
+            }
+            if a.IfType == IF_TYPE_ETHERNET {
+                let speed = (a.TransmitLinkSpeed > 0 && a.TransmitLinkSpeed < u64::MAX)
+                    .then_some(a.TransmitLinkSpeed / 1_000_000)
+                    .filter(|&s| s > 0);
+                let name = a.FriendlyName.to_string().unwrap_or_else(|_| "Ethernet".into());
+                if up || eth.is_none() {
+                    eth = Some(EthernetInfo { name, up, ip, speed_mbps: speed });
+                }
+            } else if a.IfType == IF_TYPE_WIFI && up && wifi_ip.is_none() {
+                wifi_ip = ip;
+            }
+        }
+    }
+    (eth, wifi_ip)
+}
+
+#[cfg(windows)]
+fn parse_wifi_interface(text: &str) -> (Option<String>, Option<u8>) {
+    let mut ssid = None;
+    let mut signal = None;
+    let mut connected = false;
+    for line in text.lines() {
+        let Some((k, v)) = line.split_once(':') else { continue };
+        let key = k.trim().to_ascii_lowercase();
+        let val = v.trim();
+        if key == "state" {
+            connected = val.eq_ignore_ascii_case("connected");
+        } else if key == "ssid" && !val.is_empty() {
+            ssid = Some(val.to_owned());
+        } else if key == "signal" {
+            signal = val.trim_end_matches('%').trim().parse::<u8>().ok();
+        }
+    }
+    if connected { (ssid, signal) } else { (None, None) }
+}
+
+#[cfg(windows)]
+fn parse_wifi_networks(text: &str, current: Option<&str>) -> Vec<WifiNetwork> {
+    let mut by_ssid: HashMap<String, WifiNetwork> = HashMap::new();
+    let mut ssid = String::new();
+    let mut secured = true;
+    for line in text.lines() {
+        let Some((k, v)) = line.split_once(':') else { continue };
+        let key = k.trim().to_ascii_lowercase();
+        let val = v.trim();
+        if key.starts_with("ssid ") {
+            ssid = val.to_owned();
+            secured = true;
+        } else if key == "authentication" {
+            secured = !val.eq_ignore_ascii_case("open");
+        } else if key == "signal" && !ssid.is_empty() {
+            let sig = val.trim_end_matches('%').trim().parse::<u8>().unwrap_or(0);
+            let connected = current.is_some_and(|c| c == ssid);
+            by_ssid
+                .entry(ssid.clone())
+                .and_modify(|e| {
+                    e.signal = e.signal.max(sig);
+                    e.secured |= secured;
+                })
+                .or_insert(WifiNetwork { ssid: ssid.clone(), signal: sig, connected, secured });
+        }
+    }
+    let mut list: Vec<WifiNetwork> = by_ssid.into_values().collect();
+    list.sort_by(|a, b| b.connected.cmp(&a.connected).then(b.signal.cmp(&a.signal)).then(a.ssid.cmp(&b.ssid)));
+    list.truncate(12);
+    list
+}
+
+#[tauri::command]
+pub async fn controls_network() -> NetworkPanel {
+    #[cfg(windows)]
+    {
+        let (ethernet, wifi_ip) = read_adapters();
+        let (wifi_ssid, wifi_signal) = run_netsh(&["wlan", "show", "interfaces"])
+            .map(|t| parse_wifi_interface(&t))
+            .unwrap_or((None, None));
+        let wifi_networks = run_netsh(&["wlan", "show", "networks", "mode=bssid"])
+            .map(|t| parse_wifi_networks(&t, wifi_ssid.as_deref()))
+            .unwrap_or_default();
+        NetworkPanel { ethernet, wifi_ssid, wifi_signal, wifi_ip, wifi_networks }
+    }
+    #[cfg(not(windows))]
+    {
+        NetworkPanel::default()
+    }
+}
+
+#[tauri::command]
+pub async fn controls_wifi_connect(ssid: String) -> Result<(), String> {
+    let ssid = ssid.trim();
+    if ssid.is_empty() || ssid.contains('"') || ssid.chars().any(char::is_control) {
+        return Err("invalid network name".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let out = std::process::Command::new("netsh")
+            .args(["wlan", "connect", &format!("name={ssid}")])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if out.status.success() {
+            return Ok(());
+        }
+        // Not a saved profile yet: open Windows Wi-Fi settings to enter password.
+        let _ = std::process::Command::new("explorer.exe").arg("ms-settings:network-wifi").spawn();
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn controls_bluetooth_devices() -> Vec<BtDevice> {
+    #[cfg(windows)]
+    {
+        use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind};
+        use windows::Foundation::IReference;
+        use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+        use windows::core::{HSTRING, Interface};
+        use windows_collections::IIterable;
+        const BLUETOOTH_CLASS: &str = "{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}";
+        const BATTERY: &str = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
+        const CONNECTED: &str = "{83DA6326-97A6-4088-9453-A1923F573B29} 15";
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        let filter = HSTRING::from(format!("System.Devices.ClassGuid:=\"{BLUETOOTH_CLASS}\""));
+        let props: IIterable<HSTRING> = vec![HSTRING::from(BATTERY), HSTRING::from(CONNECTED)].into();
+        let Ok(op) = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(
+            &filter,
+            &props,
+            DeviceInformationKind::Device,
+        ) else {
+            return Vec::new();
+        };
+        let Ok(list) = op.join() else { return Vec::new() };
+        let mut by_name: HashMap<String, BtDevice> = HashMap::new();
+        for d in list {
+            let Ok(name) = d.Name() else { continue };
+            let name = name.to_string();
+            if name.trim().is_empty() {
+                continue;
+            }
+            let Ok(map) = d.Properties() else { continue };
+            let connected = map
+                .Lookup(&HSTRING::from(CONNECTED))
+                .ok()
+                .and_then(|v| v.cast::<IReference<bool>>().ok())
+                .and_then(|r| r.Value().ok())
+                .unwrap_or(false);
+            let battery = map
+                .Lookup(&HSTRING::from(BATTERY))
+                .ok()
+                .and_then(|v| v.cast::<IReference<u8>>().ok())
+                .and_then(|r| r.Value().ok())
+                .filter(|&b| b <= 100);
+            by_name
+                .entry(name.clone())
+                .and_modify(|e| {
+                    e.connected |= connected;
+                    if e.battery.is_none() {
+                        e.battery = battery;
+                    }
+                })
+                .or_insert(BtDevice { name, connected, battery });
+        }
+        let mut out: Vec<BtDevice> = by_name.into_values().collect();
+        out.sort_by(|a, b| b.connected.cmp(&a.connected).then(a.name.cmp(&b.name)));
+        out.truncate(12);
+        out
+    }
+    #[cfg(not(windows))]
+    Vec::new()
+}
+
+#[tauri::command]
+pub fn controls_open_settings(page: String) {
+    let uri = match page.as_str() {
+        "wifi" => "ms-settings:network-wifi",
+        "ethernet" => "ms-settings:network-ethernet",
+        "bluetooth" => "ms-settings:bluetooth",
+        "sound" => "ms-settings:sound",
+        _ => return,
+    };
+    #[cfg(windows)]
+    let _ = std::process::Command::new("explorer.exe").arg(uri).spawn();
+    #[cfg(not(windows))]
+    let _ = uri;
+}
+
 /// Gives the screen its normal colours back (on quit).
 pub fn reset_warmth() {
     if platform::warmth() != 0 {

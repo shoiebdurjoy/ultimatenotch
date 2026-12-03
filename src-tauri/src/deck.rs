@@ -85,6 +85,8 @@ fn link() -> std::sync::MutexGuard<'static, Option<Pair>> {
 pub enum DeckInput {
     Move(i32, i32),
     Click { right: bool },
+    Down { right: bool },
+    Up { right: bool },
     Scroll(i32),
     PlayPause,
     Next,
@@ -307,9 +309,9 @@ pub fn safe_web_link(link: &str) -> Option<String> {
 
 static AUDIO_APPS: LazyLock<Mutex<Vec<std::path::PathBuf>>> = LazyLock::new(Mutex::default);
 
-/// Captures the primary monitor, scaled down to at most 960 px wide, as PNG.
+/// Captures the primary monitor scaled to at most `max_w` px wide as a compact RGB PNG.
 #[cfg(windows)]
-fn capture_screen_png() -> Option<Vec<u8>> {
+fn capture_screen_png(max_w: i32) -> Option<Vec<u8>> {
     use std::ffi::c_void;
     use windows::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
@@ -324,7 +326,7 @@ fn capture_screen_png() -> Option<Vec<u8>> {
         if sw <= 0 || sh <= 0 {
             return None;
         }
-        let max_w = 960i32;
+        let max_w = max_w.clamp(320, 1280);
         let (dw, dh) = if sw > max_w { (max_w, (sh * max_w) / sw) } else { (sw, sh) };
         let screen = GetDC(None);
         let mem = CreateCompatibleDC(Some(screen));
@@ -354,10 +356,11 @@ fn capture_screen_png() -> Option<Vec<u8>> {
         if ok && GetCursorInfo(&mut ci).is_ok() && ci.flags == CURSOR_SHOWING && !ci.hCursor.is_invalid() {
             let cx = (ci.ptScreenPos.x * dw) / sw;
             let cy = (ci.ptScreenPos.y * dh) / sh;
-            let _ = DrawIconEx(mem, cx, cy, ci.hCursor.into(), 22, 22, 0, None, DI_NORMAL);
+            let cur_sz = ((22 * dw) / 960).clamp(14, 24);
+            let _ = DrawIconEx(mem, cx, cy, ci.hCursor.into(), cur_sz, cur_sz, 0, None, DI_NORMAL);
         }
         let n = (dw * dh) as usize;
-        let mut rgba = if ok && !bits.is_null() {
+        let bgra = if ok && !bits.is_null() {
             std::slice::from_raw_parts(bits as *const u8, n * 4).to_vec()
         } else {
             Vec::new()
@@ -366,19 +369,32 @@ fn capture_screen_png() -> Option<Vec<u8>> {
         let _ = DeleteObject(dib.into());
         let _ = DeleteDC(mem);
         ReleaseDC(None, screen);
-        if rgba.is_empty() {
+        if bgra.is_empty() {
             return None;
         }
-        for px in rgba.as_chunks_mut::<4>().0 {
-            px.swap(0, 2);
-            px[3] = 255;
+        // Pack to 24-bit RGB (no alpha) + fast Sub-filtered PNG: ~10x smaller & faster on mobile.
+        let mut rgb = Vec::with_capacity(n * 3);
+        for px in bgra.as_chunks::<4>().0 {
+            rgb.push(px[2]);
+            rgb.push(px[1]);
+            rgb.push(px[0]);
         }
-        crate::shelf::encode_png(&crate::shelf::Rgba { width: dw as u32, height: dh as u32, pixels: rgba })
+        let mut out = Vec::with_capacity(n / 2);
+        {
+            let mut enc = png::Encoder::new(&mut out, dw as u32, dh as u32);
+            enc.set_color(png::ColorType::Rgb);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.set_compression(png::Compression::Fast);
+            enc.set_filter(png::Filter::Sub);
+            let mut w = enc.write_header().ok()?;
+            w.write_image_data(&rgb).ok()?;
+        }
+        Some(out)
     }
 }
 
 #[cfg(not(windows))]
-fn capture_screen_png() -> Option<Vec<u8>> {
+fn capture_screen_png(_max_w: i32) -> Option<Vec<u8>> {
     None
 }
 
@@ -659,6 +675,10 @@ pub fn input_of(action: &str, query: &str) -> Option<DeckInput> {
         }
         "click" => DeckInput::Click { right: false },
         "right" => DeckInput::Click { right: true },
+        "down" => DeckInput::Down { right: false },
+        "up" => DeckInput::Up { right: false },
+        "rdown" => DeckInput::Down { right: true },
+        "rup" => DeckInput::Up { right: true },
         "scroll" => DeckInput::Scroll(clamp(query_int(query, "y")?)),
         "play" => DeckInput::PlayPause,
         "next" => DeckInput::Next,
@@ -705,10 +725,13 @@ pub fn route(method: &str, target: &str, french: bool, proof: &Proof) -> Option<
             r##"{"name":"Ultimate Notch","short_name":"Notch Deck","display":"standalone","background_color":"#000000","theme_color":"#000000"}"##.into(),
         ),
         // Encrypted live screenshot of the PC's primary monitor.
-        ("GET", Some("screen"), None) => match (pair(), capture_screen_png()) {
-            (Some(p), Some(png)) => ("200 OK", "text/plain; charset=utf-8", p.seal(&png)),
-            _ => ("503 Service Unavailable", "text/plain; charset=utf-8", String::new()),
-        },
+        ("GET", Some("screen"), None) => {
+            let max_w = query_int(query, "w").unwrap_or(960);
+            match (pair(), capture_screen_png(max_w)) {
+                (Some(p), Some(png)) => ("200 OK", "text/plain; charset=utf-8", p.seal(&png)),
+                _ => ("503 Service Unavailable", "text/plain; charset=utf-8", String::new()),
+            }
+        }
         // Encrypted: what the PC says stays unreadable to anyone listening.
         ("GET", Some("state"), None) => match pair() {
             Some(p) => ("200 OK", "text/plain; charset=utf-8", p.seal(state().to_string().as_bytes())),

@@ -368,6 +368,10 @@ pub fn deck_input(input: crate::deck::DeckInput) {
         }
         DeckInput::Click { right: false } => vec![mouse(0, 0, 0, MOUSEEVENTF_LEFTDOWN), mouse(0, 0, 0, MOUSEEVENTF_LEFTUP)],
         DeckInput::Click { right: true } => vec![mouse(0, 0, 0, MOUSEEVENTF_RIGHTDOWN), mouse(0, 0, 0, MOUSEEVENTF_RIGHTUP)],
+        DeckInput::Down { right: false } => vec![mouse(0, 0, 0, MOUSEEVENTF_LEFTDOWN)],
+        DeckInput::Up { right: false } => vec![mouse(0, 0, 0, MOUSEEVENTF_LEFTUP)],
+        DeckInput::Down { right: true } => vec![mouse(0, 0, 0, MOUSEEVENTF_RIGHTDOWN)],
+        DeckInput::Up { right: true } => vec![mouse(0, 0, 0, MOUSEEVENTF_RIGHTUP)],
         DeckInput::Scroll(dy) => vec![mouse(0, 0, dy, MOUSEEVENTF_WHEEL)],
         DeckInput::PlayPause => press(VK_MEDIA_PLAY_PAUSE),
         DeckInput::Next => press(VK_MEDIA_NEXT_TRACK),

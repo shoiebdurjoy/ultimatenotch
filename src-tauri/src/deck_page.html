@@ -109,8 +109,9 @@ footer{text-align:center;color:#ffffff38;font-size:11px}
 <div class="pad-bar"><button class="pill-toggle" id="padPeekBtn">👁 Live Screen: Off</button><div style="display:flex;gap:6px"><button id="padRef" style="display:none">↻</button><button id="padFs" style="display:none">⛶ Full</button></div></div>
 <div class="pad-screen" id="padScreen"><img id="padImg" alt="PC screen"></div>
 <div id="pad">{hint}</div>
+<div class="row row4"><button class="small" id="mLeft">Left</button><button class="small" id="mDrag">✊ Drag</button><button class="small" id="mDbl">2× Click</button><button class="small" id="mRight">Right</button></div>
+<div class="row row4"><button class="small" data-k="copy">Copy</button><button class="small" data-k="paste">Paste</button><button class="small" data-k="all">All</button><button class="small" data-k="undo">Undo</button></div>
 <div class="row"><button data-a="prev">⏮</button><button data-a="play">⏯</button><button data-a="next">⏭</button></div>
-<div class="row"><button data-a="voldown">🔉</button><button data-a="mute">🔇</button><button data-a="volup">🔊</button></div>
 </section>
 
 <section id="s-keys">
@@ -217,30 +218,37 @@ const sendText=()=>{if(!text.value)return;send("type","e="+seal(text.value)).the
 document.getElementById("send").addEventListener("click",sendText);
 text.addEventListener("input",()=>{if(!liveType||!text.value)return;const v=text.value;text.value="";send("type","e="+seal(v))});
 text.addEventListener("keydown",e=>{if(liveType&&e.key==="Backspace"&&!text.value){e.preventDefault();send("key","k=backspace");return}if(e.key==="Enter"){e.preventDefault();if(liveType){send("key","k=enter");return}sendText()}});
-let screenUrl=null,peekTimer=0,padPeek=false,padTimer=0,screenBusy=false;
+let screenUrl=null,peekTimer=0,padPeek=false,padTimer=0,screenBusy=false,padTouching=false,padLiftTimer=0,dragHeld=false;
 const screenBox=document.getElementById("screenBox"),screenImg=document.getElementById("screenImg"),peekFs=document.getElementById("peekFs"),peekAutoBtn=document.getElementById("peekAuto");
 const padScreen=document.getElementById("padScreen"),padImg=document.getElementById("padImg"),padPeekBtn=document.getElementById("padPeekBtn"),padRef=document.getElementById("padRef"),padFs=document.getElementById("padFs");
 const fsEl=document.getElementById("fs"),fsImg=document.getElementById("fsImg"),fsAutoBtn=document.getElementById("fsAuto");
-function fetchScreen(showHome){if(!KEY||screenBusy)return;screenBusy=true;const target=base+"/screen";
+const mDrag=document.getElementById("mDrag");
+function setDrag(on){if(dragHeld===on)return;dragHeld=on;mDrag.classList.toggle("arm",on);mDrag.textContent=on?"✋ Drop":"✊ Drag";send(on?"down":"up");if(!on&&padPeek)setTimeout(()=>fetchScreen(false,520),200)}
+document.getElementById("mLeft").addEventListener("click",()=>{buzz();if(dragHeld){setDrag(false);return}send("click");if(padPeek)setTimeout(()=>fetchScreen(false,520),220)});
+document.getElementById("mRight").addEventListener("click",()=>{buzz();send("right");if(padPeek)setTimeout(()=>fetchScreen(false,520),220)});
+document.getElementById("mDbl").addEventListener("click",()=>{buzz();send("click").then(()=>setTimeout(()=>send("click"),70));if(padPeek)setTimeout(()=>fetchScreen(false,520),280)});
+mDrag.addEventListener("click",()=>{buzz();setDrag(!dragHeld)});
+function fetchScreen(showHome,w=960){if(!KEY||screenBusy||padTouching)return;screenBusy=true;const target=base+"/screen?w="+w;
  fetch(target,{headers:signed("GET",target)}).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{
+  if(padTouching)return;
   const bytes=openSealedBytes(t),url=URL.createObjectURL(new Blob([bytes],{type:"image/png"}));
   if(screenUrl)URL.revokeObjectURL(screenUrl);screenUrl=url;
   screenImg.src=url;padImg.src=url;fsImg.src=url;
   if(showHome){screenBox.classList.add("on");peekFs.style.display=""}
- }).catch(()=>toast("Could not capture screen")).finally(()=>{screenBusy=false})}
-const openFs=()=>{buzz();fsEl.classList.add("on");if(!screenUrl)fetchScreen(false);if(fsEl.requestFullscreen)fsEl.requestFullscreen().catch(()=>{})};
+ }).catch(()=>{if(showHome)toast("Could not capture screen")}).finally(()=>{screenBusy=false})}
+const openFs=()=>{buzz();fsEl.classList.add("on");fetchScreen(false,960);if(fsEl.requestFullscreen)fsEl.requestFullscreen().catch(()=>{})};
 const closeFs=()=>{buzz();fsEl.classList.remove("on");if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})};
 const toggleAuto=()=>{buzz();if(peekTimer){clearInterval(peekTimer);peekTimer=0;peekAutoBtn.classList.remove("arm");peekAutoBtn.textContent="↻ Auto";fsAutoBtn.classList.remove("arm");fsAutoBtn.textContent="↻ Auto";return}
- fetchScreen(tab==="notch");peekTimer=setInterval(()=>{if(!document.hidden&&(tab==="notch"||fsEl.classList.contains("on")))fetchScreen(tab==="notch")},2000);
+ fetchScreen(tab==="notch",960);peekTimer=setInterval(()=>{if(!document.hidden&&(tab==="notch"||fsEl.classList.contains("on")))fetchScreen(tab==="notch",960)},2000);
  peekAutoBtn.classList.add("arm");peekAutoBtn.textContent="■ Stop";fsAutoBtn.classList.add("arm");fsAutoBtn.textContent="■ Stop"};
-document.getElementById("peekBtn").addEventListener("click",()=>{buzz();fetchScreen(true)});
+document.getElementById("peekBtn").addEventListener("click",()=>{buzz();fetchScreen(true,960)});
 peekAutoBtn.addEventListener("click",toggleAuto);peekFs.addEventListener("click",openFs);screenImg.addEventListener("click",openFs);
-document.getElementById("fsRef").addEventListener("click",()=>{buzz();fetchScreen(false)});fsAutoBtn.addEventListener("click",toggleAuto);document.getElementById("fsClose").addEventListener("click",closeFs);
+document.getElementById("fsRef").addEventListener("click",()=>{buzz();fetchScreen(false,960)});fsAutoBtn.addEventListener("click",toggleAuto);document.getElementById("fsClose").addEventListener("click",closeFs);
 padPeekBtn.addEventListener("click",()=>{buzz();padPeek=!padPeek;padPeekBtn.classList.toggle("on",padPeek);padPeekBtn.textContent=padPeek?"👁 Live Screen: On":"👁 Live Screen: Off";
  padScreen.classList.toggle("on",padPeek);padRef.style.display=padPeek?"":"none";padFs.style.display=padPeek?"":"none";
  if(padTimer){clearInterval(padTimer);padTimer=0}
- if(padPeek){fetchScreen(false);padTimer=setInterval(()=>{if(!document.hidden&&tab==="pad")fetchScreen(false)},1200)}});
-padRef.addEventListener("click",()=>{buzz();fetchScreen(false)});padFs.addEventListener("click",openFs);padImg.addEventListener("click",openFs);
+ if(padPeek){fetchScreen(false,520);padTimer=setInterval(()=>{if(!document.hidden&&tab==="pad"&&!padTouching&&!glide)fetchScreen(false,520)},1800)}});
+padRef.addEventListener("click",()=>{buzz();fetchScreen(false,520)});padFs.addEventListener("click",openFs);padImg.addEventListener("click",openFs);
 const field=(id,btn,act,key,msg)=>{const el=document.getElementById(id);const go=()=>{const v=el.value.trim();if(!v)return;if(enc(v).length>3000){toast("Too long: send it in parts");return}send(act,"e="+seal(v)).then(ok=>{toast(ok?msg:"Not sent");if(ok)el.value="";setTimeout(refresh,500)})};document.getElementById(btn).addEventListener("click",go);el.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();go()}})};
 field("link","dl","download","u","Downloading on the PC");
 document.getElementById("clipin").addEventListener("paste",()=>setTimeout(()=>document.getElementById("clipsend").click(),0));field("clipin","clipsend","clip","t","On the PC's clipboard");field("url","open","openurl","u","Opened on the PC");
@@ -358,7 +366,7 @@ function frame(t){raf=0;const dt=prevT?Math.min(t-prevT,50):16;prevT=t;
   const s=Math.trunc(sy);if(s){sy-=s;quick("scroll","y="+s)}}
  else{const c=(v,m)=>Math.max(-m,Math.min(m,v));dx=c(dx,25);dy=c(dy,25);sy=c(sy,400)}
  if(glide||Math.abs(dx)>=1/16||Math.abs(dy)>=1/16||Math.abs(sy)>=1)pump();else prevT=0}
-pad.addEventListener("touchstart",e=>{e.preventDefault();stopTap=stopTap||!!glide;glide=null;fingers=Math.max(fingers,e.touches.length);const t=e.touches[0];last={x:t.clientX,y:t.clientY,t:e.timeStamp};trail=[];if(e.touches.length===1){start=Date.now();moved=0}pump()},{passive:false});
+pad.addEventListener("touchstart",e=>{e.preventDefault();padTouching=true;clearTimeout(padLiftTimer);stopTap=stopTap||!!glide;glide=null;fingers=Math.max(fingers,e.touches.length);const t=e.touches[0];last={x:t.clientX,y:t.clientY,t:e.timeStamp};trail=[];if(e.touches.length===1){start=Date.now();moved=0}pump()},{passive:false});
 pad.addEventListener("touchmove",e=>{e.preventDefault();const t=e.touches[0];if(!last)return;const mx=t.clientX-last.x,my=t.clientY-last.y,ms=Math.max(e.timeStamp-last.t,1);last={x:t.clientX,y:t.clientY,t:e.timeStamp};moved+=Math.abs(mx)+Math.abs(my);
  let ox=0,oy=0,os=0;if(e.touches.length>=2){os=-my*2.2;sy+=os}else{const g=gain(Math.hypot(mx,my)/ms)*SPEED;ox=mx*g;oy=my*g;dx+=ox;dy+=oy}
  trail.push({t:e.timeStamp,x:ox,y:oy,s:os});while(trail.length&&e.timeStamp-trail[0].t>90)trail.shift();pump()},{passive:false});
@@ -366,7 +374,8 @@ pad.addEventListener("touchend",e=>{e.preventDefault();if(e.touches.length)retur
  const now=e.timeStamp,recent=trail.filter(p=>now-p.t<=90);
  if(recent.length>=2&&last&&now-last.t<45){const span=Math.max(now-recent[0].t,16);let x=0,y=0,s=0;recent.forEach(p=>{x+=p.x;y+=p.y;s+=p.s});
   const v={x:x/span,y:y/span,s:s/span};if(Math.hypot(v.x,v.y)>0.35||Math.abs(v.s)>0.6)glide=v}
- if(!stopTap&&Date.now()-start<220&&moved<10){buzz();send(fingers>=2?"right":"click");if(padPeek)setTimeout(()=>fetchScreen(false),300)}
- last=null;fingers=0;trail=[];stopTap=false;pump()},{passive:false});
-pad.addEventListener("touchcancel",()=>{stopTap=false;moved=0;last=null;fingers=0;trail=[];glide=null});
+ if(!stopTap&&Date.now()-start<220&&moved<10){buzz();if(dragHeld){setDrag(false)}else{send(fingers>=2?"right":"click")}}
+ last=null;fingers=0;trail=[];stopTap=false;pump();
+ padTouching=false;if(padPeek){clearTimeout(padLiftTimer);padLiftTimer=setTimeout(()=>fetchScreen(false,520),180)}},{passive:false});
+pad.addEventListener("touchcancel",()=>{padTouching=false;stopTap=false;moved=0;last=null;fingers=0;trail=[];glide=null});
 </script></body></html>
