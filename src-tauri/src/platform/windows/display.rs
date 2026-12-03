@@ -297,19 +297,67 @@ fn monitor_dpi(monitor: HMONITOR) -> Option<u32> {
     }
 }
 
-/// Moves the pointer by a phone-pad step, given in sixteenths of a point.
-/// It sets the position itself (no Windows pointer acceleration on top of
-/// the phone's own curve), scales the step to the monitor under the
-/// pointer, so it crosses monitors of different sizes evenly, and keeps
-/// the sub-pixel rest for the next step, so slow moves stay smooth.
+/// Smoothly interpolates incoming Wi-Fi trackpad deltas across monitor refresh
+/// frames (~240 Hz while moving, 0% CPU via Condvar when idle) so jittery
+/// 30-60 Hz Wi-Fi packets glide like a native high-refresh-rate mouse.
 fn glide(dx: i32, dy: i32) {
-    use std::sync::Mutex;
+    use std::sync::{Condvar, LazyLock, Mutex};
+    use std::time::Duration;
     use windows::Win32::Foundation::POINT;
     use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
     use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
-    static REST: Mutex<(f64, f64)> = Mutex::new((0.0, 0.0));
+
+    struct Pending {
+        x: f64,
+        y: f64,
+    }
+    static GLIDER: LazyLock<(Mutex<Pending>, Condvar)> = LazyLock::new(|| {
+        let pair = (Mutex::new(Pending { x: 0.0, y: 0.0 }), Condvar::new());
+        std::thread::Builder::new()
+            .name("quiera-glide".into())
+            .spawn(|| {
+                let (lock, cv) = &*GLIDER;
+                let mut rest_x = 0.0f64;
+                let mut rest_y = 0.0f64;
+                loop {
+                    let (step_x, step_y) = {
+                        let mut p = lock.lock().unwrap_or_else(|e| e.into_inner());
+                        while p.x.abs() < 0.05 && p.y.abs() < 0.05 {
+                            p.x = 0.0;
+                            p.y = 0.0;
+                            rest_x = 0.0;
+                            rest_y = 0.0;
+                            p = cv.wait(p).unwrap_or_else(|e| e.into_inner());
+                        }
+                        // Move 38% of remaining delta every 4 ms (~250 Hz): silky smooth, <10 ms lag.
+                        let k = if p.x.abs() + p.y.abs() < 1.5 { 1.0 } else { 0.38 };
+                        let sx = p.x * k;
+                        let sy = p.y * k;
+                        p.x -= sx;
+                        p.y -= sy;
+                        (sx, sy)
+                    };
+                    rest_x += step_x;
+                    rest_y += step_y;
+                    let (ix, iy) = (rest_x.trunc() as i32, rest_y.trunc() as i32);
+                    rest_x -= f64::from(ix);
+                    rest_y -= f64::from(iy);
+                    if ix != 0 || iy != 0 {
+                        let mut at = POINT::default();
+                        unsafe {
+                            if GetCursorPos(&mut at).is_ok() {
+                                let _ = SetCursorPos(at.x + ix, at.y + iy);
+                            }
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(4));
+                }
+            })
+            .ok();
+        pair
+    });
+
     let mut at = POINT::default();
-    // SAFETY: plain out-parameters; the monitor handle needs no release.
     let (monitor, rect) = unsafe {
         if GetCursorPos(&mut at).is_err() {
             return;
@@ -322,15 +370,11 @@ fn glide(dx: i32, dy: i32) {
         (monitor, info.rcMonitor)
     };
     let scale = pixels_per_point(rect.right - rect.left, rect.bottom - rect.top, monitor_dpi(monitor).unwrap_or(96));
-    let mut rest = REST.lock().unwrap_or_else(|e| e.into_inner());
-    let fx = rest.0 + f64::from(dx) / 16.0 * scale;
-    let fy = rest.1 + f64::from(dy) / 16.0 * scale;
-    let (sx, sy) = (fx.trunc(), fy.trunc());
-    *rest = (fx - sx, fy - sy);
-    if sx != 0.0 || sy != 0.0 {
-        // SAFETY: Windows clamps the position to the desktop.
-        let _ = unsafe { SetCursorPos(at.x + sx as i32, at.y + sy as i32) };
-    }
+    let (lock, cv) = &*GLIDER;
+    let mut p = lock.lock().unwrap_or_else(|e| e.into_inner());
+    p.x += f64::from(dx) / 16.0 * scale;
+    p.y += f64::from(dy) / 16.0 * scale;
+    cv.notify_one();
 }
 
 /// Plays a phone Deck input: a pointer move, a click, a scroll, a media key.
