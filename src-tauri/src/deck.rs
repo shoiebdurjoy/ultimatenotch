@@ -315,7 +315,9 @@ fn capture_screen_png() -> Option<Vec<u8>> {
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
         DeleteObject, GetDC, HALFTONE, ReleaseDC, SRCCOPY, SelectObject, SetStretchBltMode, StretchBlt,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CURSOR_SHOWING, CURSORINFO, DI_NORMAL, DrawIconEx, GetCursorInfo, GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN,
+    };
     unsafe {
         let sw = GetSystemMetrics(SM_CXSCREEN);
         let sh = GetSystemMetrics(SM_CYSCREEN);
@@ -347,6 +349,13 @@ fn capture_screen_png() -> Option<Vec<u8>> {
         let old = SelectObject(mem, dib.into());
         SetStretchBltMode(mem, HALFTONE);
         let ok = StretchBlt(mem, 0, 0, dw, dh, Some(screen), 0, 0, sw, sh, SRCCOPY).as_bool();
+        // Draw the live mouse cursor so remote Pad control is easy to aim.
+        let mut ci = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
+        if ok && GetCursorInfo(&mut ci).is_ok() && ci.flags == CURSOR_SHOWING && !ci.hCursor.is_invalid() {
+            let cx = (ci.ptScreenPos.x * dw) / sw;
+            let cy = (ci.ptScreenPos.y * dh) / sh;
+            let _ = DrawIconEx(mem, cx, cy, ci.hCursor.into(), 22, 22, 0, None, DI_NORMAL);
+        }
         let n = (dw * dh) as usize;
         let mut rgba = if ok && !bits.is_null() {
             std::slice::from_raw_parts(bits as *const u8, n * 4).to_vec()
