@@ -22,6 +22,8 @@ export const pinItem = (id: number, pinned: boolean) => invoke<void>("clipboard_
 export const removeClip = (id: number) => invoke<void>("clipboard_remove", { id });
 /** Empties the history, except what is pinned. */
 export const clearClipboard = () => invoke<void>("clipboard_clear");
+/** Types text into the PC clipboard & history so Phone Deck sees it right away. */
+export const addClipText = (text: string) => invoke<void>("clipboard_add_text", { text });
 
 export function onClipboard(callback: (items: ClipItem[]) => void): Promise<UnlistenFn> {
   return listen<ClipItem[]>("clipboard://changed", (event) => callback(event.payload));

@@ -137,23 +137,61 @@ function Card({ item, now }: { item: ClipItem; now: number }) {
   );
 }
 
-/** The Clipboard tab: what was copied during this session. */
+/** The Clipboard tab: what was copied during this session, plus send text to phone. */
 export function ClipboardView() {
   const t = useT().clipboard;
   const all = ordered(useClipboard());
   const now = useNow();
   const row = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState<Filter>("all");
+  const [draft, setDraft] = useState("");
+  const [sent, setSent] = useState(false);
   // Only the filters that would show something; "all" always.
   const filters = (["all", "pinned", "link", "image", "files"] as const).filter((f) => f === "all" || all.some((i) => shownUnder(i, f)));
   const active = filters.includes(filter) ? filter : "all";
   const items = all.filter((i) => shownUnder(i, active));
 
+  const sendDraft = () => {
+    const text = draft.trim();
+    if (!text) return;
+    setDraft("");
+    clip
+      .addClipText(text)
+      .then(() => {
+        setSent(true);
+        setTimeout(() => setSent(false), 1200);
+      })
+      .catch(ignore);
+  };
+
+  const compose = (
+    <div className="clip-compose" onClick={(e) => e.stopPropagation()}>
+      <input
+        className="clip-input"
+        value={draft}
+        placeholder="Type text or link to copy & send to phone…"
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            sendDraft();
+          }
+        }}
+      />
+      <button className="clip-send" disabled={!draft.trim()} onClick={sendDraft}>
+        {sent ? "Sent ✓" : "Send"}
+      </button>
+    </div>
+  );
+
   if (all.length === 0) {
     return (
-      <div className="clip-empty">
-        <ClipboardIcon size={22} />
-        <span>{t.empty}</span>
+      <div className="clip">
+        {compose}
+        <div className="clip-empty">
+          <ClipboardIcon size={22} />
+          <span>{t.empty}</span>
+        </div>
       </div>
     );
   }
@@ -161,6 +199,7 @@ export function ClipboardView() {
   const unpinned = all.some((i) => !i.pinned);
   return (
     <div className="clip">
+      {compose}
       <div className="clip-head">
         <div className="clip-filters" role="tablist" title={t.count(all.length)}>
           {filters.map((f) => (

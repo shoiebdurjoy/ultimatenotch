@@ -19,11 +19,13 @@ describe("orderTabs", () => {
 });
 
 describe("tabShown", () => {
-  it("offers the always tabs, the others once they hold something", () => {
+  it("shows every enabled tab even when empty, and respects content-only rules", () => {
     expect(tabShown(def("controls"), "home", 0, [])).toBe(true);
     expect(tabShown(def("timer"), "home", 0, [])).toBe(true);
-    expect(tabShown(def("clipboard"), "home", 0, [])).toBe(false);
-    expect(tabShown(def("clipboard"), "home", 2, [])).toBe(true);
+    expect(tabShown(def("clipboard"), "home", 0, [])).toBe(true);
+    expect(tabShown(def("shelf"), "home", 0, [])).toBe(true);
+    expect(tabShown({ id: "shelf", when: "content", hideable: true }, "home", 0, [])).toBe(false);
+    expect(tabShown({ id: "shelf", when: "content", hideable: true }, "home", 2, [])).toBe(true);
   });
 
   it("leaves out hidden tabs, but never home nor the one on screen", () => {

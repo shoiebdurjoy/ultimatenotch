@@ -311,7 +311,7 @@ static AUDIO_APPS: LazyLock<Mutex<Vec<std::path::PathBuf>>> = LazyLock::new(Mute
 
 /// Captures the primary monitor scaled to at most `max_w` px wide as a compact RGB PNG.
 #[cfg(windows)]
-fn capture_screen_png(max_w: i32) -> Option<Vec<u8>> {
+pub fn capture_screen_png(max_w: i32) -> Option<Vec<u8>> {
     use std::ffi::c_void;
     use windows::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
@@ -394,7 +394,7 @@ fn capture_screen_png(max_w: i32) -> Option<Vec<u8>> {
 }
 
 #[cfg(not(windows))]
-fn capture_screen_png(_max_w: i32) -> Option<Vec<u8>> {
+pub fn capture_screen_png(_max_w: i32) -> Option<Vec<u8>> {
     None
 }
 

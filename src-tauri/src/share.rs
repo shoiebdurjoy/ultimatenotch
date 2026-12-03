@@ -346,6 +346,13 @@ fn handle(stream: TcpStream) -> io::Result<()> {
         let header_proof = crate::deck::Proof { time: &sig_time, nonce: &sig_nonce, signature: &sig };
         let plain_path = format!("/d/{path}");
         match (method, what) {
+            ("GET", Some("screen.png")) if crate::deck::verified(token, "GET", &plain_path, &link_proof) => {
+                let max_w = q("w").parse::<i32>().unwrap_or(520);
+                return match crate::deck::capture_screen_png(max_w) {
+                    Some(png) => reply(&mut out, "200 OK", "image/png", &png, false),
+                    None => reply(&mut out, "503 Service Unavailable", "text/plain; charset=utf-8", b"", false),
+                };
+            }
             ("GET" | "HEAD", Some("shelf")) if crate::deck::verified(token, "GET", &plain_path, &link_proof) => {
                 let file = id.and_then(|i| i.parse().ok()).and_then(crate::shelf::phone_file);
                 return match file {

@@ -20,21 +20,21 @@ export const TABS: readonly TabDef[] = [
   /** The download manager. */
   { id: "downloads", when: "always", hideable: true },
   { id: "timer", when: "always", hideable: true },
-  { id: "calendar", when: "content", hideable: true },
-  { id: "agents", when: "content", hideable: true },
+  { id: "calendar", when: "always", hideable: true },
+  { id: "agents", when: "always", hideable: true },
   { id: "controls", when: "always", hideable: true },
   { id: "mirror", when: "always", hideable: true },
-  { id: "notifications", when: "content", hideable: true },
-  { id: "shelf", when: "content", hideable: true },
-  { id: "clipboard", when: "content", hideable: true },
-  /** Offered while the companion is on (its count is 1 then). */
-  { id: "companion", when: "content", hideable: true },
+  { id: "notifications", when: "always", hideable: true },
+  { id: "shelf", when: "always", hideable: true },
+  { id: "clipboard", when: "always", hideable: true },
+  /** Offered while the companion is on. */
+  { id: "companion", when: "always", hideable: true },
   /** The companion's tools: focus, clean up, keep awake… */
-  { id: "tools", when: "content", hideable: true },
+  { id: "tools", when: "always", hideable: true },
   /** World clocks, weather, to-dos and the PC's load. */
   { id: "widgets", when: "always", hideable: true },
-  /** Pinned sites, opened in the web drawer: offered once one is pinned. */
-  { id: "web", when: "content", hideable: true },
+  /** Pinned sites, opened in the web drawer. */
+  { id: "web", when: "always", hideable: true },
 ];
 
 /**

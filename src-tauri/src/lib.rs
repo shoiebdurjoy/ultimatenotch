@@ -328,6 +328,7 @@ pub fn run() {
             clipboard::clipboard_pin,
             clipboard::clipboard_remove,
             clipboard::clipboard_clear,
+            clipboard::clipboard_add_text,
             shelf::shelf_items,
             shelf::shelf_remove,
             shelf::shelf_clear,

@@ -215,27 +215,27 @@ const sendText=()=>{if(!text.value)return;send("type","e="+seal(text.value)).the
 document.getElementById("send").addEventListener("click",sendText);
 text.addEventListener("input",()=>{if(!liveType||!text.value)return;const v=text.value;text.value="";send("type","e="+seal(v))});
 text.addEventListener("keydown",e=>{if(liveType&&e.key==="Backspace"&&!text.value){e.preventDefault();send("key","k=backspace");return}if(e.key==="Enter"){e.preventDefault();if(liveType){send("key","k=enter");return}sendText()}});
-let screenUrl=null,peekTimer=0,padPeek=false,padTimer=0,screenBusy=false,padTouching=false,padLiftTimer=0,dragHeld=false;
+let peekTimer=0,padPeek=false,padTimer=0,screenBusy=false,padTouching=false,padLiftTimer=0,dragHeld=false;
 const padScreen=document.getElementById("padScreen"),padImg=document.getElementById("padImg"),padPeekBtn=document.getElementById("padPeekBtn"),padRef=document.getElementById("padRef"),padFs=document.getElementById("padFs");
 const fsEl=document.getElementById("fs"),fsImg=document.getElementById("fsImg"),fsAutoBtn=document.getElementById("fsAuto");
-function fetchScreen(w=960){if(!KEY||screenBusy||padTouching)return;screenBusy=true;const target=base+"/screen?w="+w;
- fetch(target,{headers:signed("GET",target)}).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{
-  if(padTouching)return;
-  const bytes=openSealedBytes(t),url=URL.createObjectURL(new Blob([bytes],{type:"image/png"}));
-  if(screenUrl)URL.revokeObjectURL(screenUrl);screenUrl=url;
-  padImg.src=url;fsImg.src=url;
- }).catch(()=>{}).finally(()=>{screenBusy=false})}
+// Native off-thread binary PNG decode via signedLink: zero JS crypto/base64 lag on touch!
+function fetchScreen(w=960){if(!KEY||screenBusy||padTouching)return;screenBusy=true;
+ const url=signedLink(base+"/screen.png")+"&w="+w;
+ const img=new Image();
+ img.onload=()=>{screenBusy=false;padImg.src=url;fsImg.src=url};
+ img.onerror=()=>{screenBusy=false};
+ img.src=url}
 const openFs=()=>{buzz();fsEl.classList.add("on");fetchScreen(960);if(fsEl.requestFullscreen)fsEl.requestFullscreen().catch(()=>{})};
 const closeFs=()=>{buzz();fsEl.classList.remove("on");if(peekTimer){clearInterval(peekTimer);peekTimer=0;fsAutoBtn.classList.remove("arm");fsAutoBtn.textContent="↻ Auto"}if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})};
 const toggleAuto=()=>{buzz();if(peekTimer){clearInterval(peekTimer);peekTimer=0;fsAutoBtn.classList.remove("arm");fsAutoBtn.textContent="↻ Auto";return}
- fetchScreen(960);peekTimer=setInterval(()=>{if(!document.hidden&&fsEl.classList.contains("on"))fetchScreen(960)},2000);
+ fetchScreen(960);peekTimer=setInterval(()=>{if(!document.hidden&&fsEl.classList.contains("on"))fetchScreen(960)},900);
  fsAutoBtn.classList.add("arm");fsAutoBtn.textContent="■ Stop"};
 document.getElementById("fsRef").addEventListener("click",()=>{buzz();fetchScreen(960)});fsAutoBtn.addEventListener("click",toggleAuto);document.getElementById("fsClose").addEventListener("click",closeFs);
 padPeekBtn.addEventListener("click",()=>{buzz();padPeek=!padPeek;padPeekBtn.classList.toggle("on",padPeek);padPeekBtn.textContent=padPeek?"👁 Live Screen: On":"👁 Live Screen: Off";
  padScreen.classList.toggle("on",padPeek);padRef.style.display=padPeek?"":"none";padFs.style.display=padPeek?"":"none";
  if(padTimer){clearInterval(padTimer);padTimer=0}
- if(padPeek){fetchScreen(520);padTimer=setInterval(()=>{if(!document.hidden&&tab==="pad"&&!padTouching&&!glide)fetchScreen(520)},1800)}});
-padRef.addEventListener("click",()=>{buzz();fetchScreen(520)});padFs.addEventListener("click",openFs);padImg.addEventListener("click",openFs);
+ if(padPeek){fetchScreen(480);padTimer=setInterval(()=>{if(!document.hidden&&tab==="pad"&&!padTouching&&!glide)fetchScreen(480)},700)}});
+padRef.addEventListener("click",()=>{buzz();fetchScreen(480)});padFs.addEventListener("click",openFs);padImg.addEventListener("click",openFs);
 const field=(id,btn,act,key,msg)=>{const el=document.getElementById(id);const go=()=>{const v=el.value.trim();if(!v)return;if(enc(v).length>3000){toast("Too long: send it in parts");return}send(act,"e="+seal(v)).then(ok=>{toast(ok?msg:"Not sent");if(ok)el.value="";setTimeout(refresh,500)})};document.getElementById(btn).addEventListener("click",go);el.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();go()}})};
 field("link","dl","download","u","Downloading on the PC");
 document.getElementById("clipin").addEventListener("paste",()=>setTimeout(()=>document.getElementById("clipsend").click(),0));field("clipin","clipsend","clip","t","On the PC's clipboard");field("url","open","openurl","u","Opened on the PC");
@@ -384,6 +384,6 @@ pad.addEventListener("touchend",e=>{e.preventDefault();clearTimeout(holdTimer);i
   if(!stopTap&&Date.now()-start<220&&moved<10){buzz();if(fingers===2){send("right")}else{send("click");lastTap=Date.now()}}
  }
  last=null;fingers=0;trail=[];stopTap=false;pump();
- padTouching=false;if(padPeek){clearTimeout(padLiftTimer);padLiftTimer=setTimeout(()=>fetchScreen(520),180)}},{passive:false});
+ padTouching=false;if(padPeek){clearTimeout(padLiftTimer);padLiftTimer=setTimeout(()=>fetchScreen(480),120)}},{passive:false});
 pad.addEventListener("touchcancel",()=>{clearTimeout(holdTimer);endDrag();padTouching=false;stopTap=false;moved=0;last=null;fingers=0;trail=[];glide=null});
 </script></body></html>

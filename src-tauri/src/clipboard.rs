@@ -403,6 +403,16 @@ pub fn clipboard_clear(app: AppHandle) {
     changed(&app);
 }
 
+/// Adds text typed in the Clipboard tab to the PC clipboard & history (syncs to Phone Deck).
+#[tauri::command]
+pub fn clipboard_add_text(app: AppHandle, text: String) -> Result<(), String> {
+    let text = text.trim().to_owned();
+    if text.is_empty() {
+        return Ok(());
+    }
+    from_phone(&app, text)
+}
+
 /// Serves an image item's thumbnail: `/<id>-<version>`.
 pub fn serve_thumbnail(path: &str) -> Response<Vec<u8>> {
     let id = path
