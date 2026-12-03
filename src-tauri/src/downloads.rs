@@ -1748,12 +1748,36 @@ pub fn downloads_remove(id: u64, delete: bool) {
     publish();
 }
 
-/// Shows the file in Explorer.
+/// Shows the file in Explorer (or opens its folder if the file was moved/deleted).
 #[tauri::command]
 pub fn downloads_reveal(id: u64) {
     if let Some(job) = find(id) {
-        let path = job.item().path.clone();
-        let _ = std::process::Command::new("explorer").arg(format!("/select,{path}")).spawn();
+        let raw = job.item().path.clone();
+        let path = PathBuf::from(&raw);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let clean = raw.replace('/', "\\").replace('"', "");
+            if path.exists() {
+                // Keep `/select,` unquoted and quote only the path: Rust's `.arg()`
+                // quotes the whole token when the path has spaces, which makes Explorer
+                // fall back to opening the Documents folder.
+                let _ = std::process::Command::new("explorer.exe")
+                    .raw_arg(format!("/select,\"{clean}\""))
+                    .spawn();
+            } else {
+                let dir = path
+                    .parent()
+                    .filter(|p| p.exists())
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(downloads_dir);
+                let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = std::process::Command::new("explorer").arg(format!("/select,{raw}")).spawn();
+        }
     }
 }
 
