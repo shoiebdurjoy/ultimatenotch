@@ -533,9 +533,10 @@ body,
   scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
 }
 
-/* Multi-window indicator: slightly wider pill dot when 2+ windows are open. */
+/* Multi-window indicator: centered pill dot when 2+ windows are open. */
 .dock-dot--multi {
-  width: 11px;
+  width: 10px;
+  margin-left: -5px;
   border-radius: 999px;
 }
 
