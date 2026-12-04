@@ -224,6 +224,7 @@
 .ctl-section {
   display: flex;
   flex-direction: column;
+  flex: 1;
   gap: 6px;
   min-height: 0;
 }
@@ -239,15 +240,30 @@
 .ctl-list {
   display: flex;
   flex-direction: column;
+  flex: 1;
   gap: 6px;
-  /* Two rows, the rest scrolls behind a fade. */
-  max-height: calc(2 * 34px + 1 * 6px);
+  min-height: 0;
+  max-height: calc(3 * 36px + 2 * 6px + 12px);
+  padding-right: 4px;
+  padding-bottom: 4px;
   overflow-y: auto;
-  scrollbar-width: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
 }
 
-.ctl-list:has(> :nth-child(3)) {
-  mask-image: linear-gradient(to bottom, #000 82%, transparent);
+.ctl-list::-webkit-scrollbar {
+  width: 5px;
+}
+.ctl-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+.ctl-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+}
+.ctl-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.45);
 }
 
 .ctl-app-icon {
@@ -519,14 +535,15 @@
   text-align: right;
 }
 
-/* App rows and outputs line up with the sliders. */
+/* App rows and outputs line up with the sliders; 3 full rows visible + clean scroll. */
 .ctl-list {
-  max-height: calc(2 * 38px + 1 * 6px);
+  max-height: calc(3 * 36px + 2 * 6px + 12px);
 }
 
 .ctl-output {
-  height: 38px;
-  border-radius: 14px;
+  flex: none;
+  height: 36px;
+  border-radius: 13px;
   background: rgba(255, 255, 255, 0.05);
 }
 
