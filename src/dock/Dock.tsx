@@ -688,7 +688,9 @@ export function Dock() {
   // Parked: hidden and done sliding. Only then does the click area shrink
   // to the edge, so the slide is never cut off.
   const [parked, setParked] = useState(false);
-  const autoHide = settings.widgets.dockAutoHide || (settings.widgets.hideTaskbar && overlapped);
+  // Smart auto-hide: only tuck away when an app window actually overlaps the Dock
+  // (never hide on the empty Desktop where it isn't in the way).
+  const autoHide = (settings.widgets.dockAutoHide || settings.widgets.hideTaskbar) && overlapped;
   const shown = !away && (!autoHide || hot || recentUse || !!hover || !!menu || !!tray || dragging || dropping);
   const base = fitSize(tiles.pins.length + tiles.running.length + tiles.recent.length, ROOM, SIZES[settings.widgets.dockSize] ?? BASE);
   // A new size at rest: the pointer value is touched so every icon
