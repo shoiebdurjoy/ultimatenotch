@@ -247,20 +247,27 @@ fn round_opaque_square(mut image: Rgba) -> Rgba {
     image
 }
 
-/// Crops away oversized transparent margins (and Windows' 1 px faint gray
-/// frame box around small legacy 32/48 px icons on a 256×256 canvas), keeping
-/// a crisp square with ~4% margin.
+/// Crops away oversized transparent margins (and Windows' 256×256 jumbo
+/// frame box around small legacy 32/48 px icons like Mintty/Git Bash),
+/// keeping a crisp square with ~4% margin.
 fn trim_excess_padding(image: Rgba) -> Rgba {
     let (w, h) = (image.width as usize, image.height as usize);
     if w != h || w < 64 {
         return image;
     }
-    // On >=128 px canvases, ignore the outer 4 px ring when measuring content:
-    // Windows draws a faint 1 px border around the 256×256 frame for legacy
-    // 32/48 px icons (e.g. Mintty/Git Bash), which would otherwise hide the
-    // huge empty margin inside. Real full-size icons still span >=72% inside
-    // the inset region and are returned completely untouched.
-    let inset = if w >= 128 { 4 } else { 0 };
+    let total = w * h;
+    let visible = image.pixels.chunks_exact(4).filter(|p| p[3] > 16).count();
+    // Windows' 256×256 jumbo frame draws a 1 px faint gray box inset ~10–16 px
+    // around a centered 32/48 px icon: total visible pixel coverage is < 18%.
+    // Scanning inside the inner 60% (`w/5..w-w/5`) cleanly skips the outer
+    // hairline box and crops tightly to the real icon.
+    let inset = if w >= 128 && visible * 100 < total * 18 {
+        w / 5
+    } else if w >= 128 {
+        4
+    } else {
+        0
+    };
     let (mut min_x, mut min_y, mut max_x, mut max_y) = (w, h, 0usize, 0usize);
     for y in inset..h - inset {
         for x in inset..w - inset {
@@ -393,6 +400,21 @@ mod tests {
         }
         let cropped = trim_excess_padding(Rgba { width: 256, height: 256, pixels });
         assert!(cropped.width <= 44, "expected tight crop around 32px icon, got {}", cropped.width);
+    }
+
+    #[test]
+    #[ignore]
+    fn qc_real_mintty_icon_cropped_cleanly() {
+        let p = Path::new(r"C:\msys64\usr\bin\mintty.exe");
+        if !p.exists() {
+            return;
+        }
+        let png = file_thumbnail(p, 256).expect("mintty thumbnail");
+        // PNG IHDR width & height live at bytes 16..24 (big-endian u32).
+        let w = u32::from_be_bytes(png[16..20].try_into().unwrap());
+        let h = u32::from_be_bytes(png[20..24].try_into().unwrap());
+        println!("QC mintty.exe PNG: {w}x{h} ({} bytes)", png.len());
+        assert!(w <= 64 && h <= 64, "mintty should be tightly cropped without 256px frame box, got {w}x{h}");
     }
 
     /// Talks to the real Windows shell: run with `cargo test -- --ignored`.

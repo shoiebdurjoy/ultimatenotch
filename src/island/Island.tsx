@@ -560,8 +560,10 @@ export function Island() {
 
   // Closed, the island lets clicks go to the window under it (a browser's
   // tabs); the backend says when the pointer rests on it, and it opens.
+  // Never pass clicks through when the closed island is showing interactive
+  // buttons (Companion nudges, Agent permission/offer cards).
   const closed = surface === "idle" || surface === "activity" || surface === "peek" || surface === "hidden";
-  const passThrough = settings.general.passThrough && closed && !state.hovered && !state.dragging;
+  const passThrough = settings.general.passThrough && closed && !agentsButtons && !state.hovered && !state.dragging;
   useEffect(() => setIslandPassThrough(passThrough), [passThrough]);
   // The pointer on it shows at once (it grows a little, as when hovered).
   const [near, setNear] = useState(false);
