@@ -12,9 +12,9 @@ use windows::Win32::System::Threading::{
     GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow,
-    ShowWindow, WS_EX_TOOLWINDOW,
+    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SW_MINIMIZE, SW_RESTORE,
+    SetForegroundWindow, ShowWindow, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -46,8 +46,31 @@ fn exe_of(pid: u32) -> Option<PathBuf> {
     }
 }
 
-/// Whether Alt+Tab would list this window.
+/// Windows shell & system helper processes that should never appear as Dock apps.
+fn is_system_helper(name: &str) -> bool {
+    matches!(
+        name,
+        "applicationframehost"
+            | "shellexperiencehost"
+            | "shellhost"
+            | "searchhost"
+            | "startmenuexperiencehost"
+            | "textinputhost"
+            | "openwith"
+            | "conhost"
+            | "openconsole"
+            | "lockapp"
+            | "pickerhost"
+            | "credentialuibroker"
+            | "runtimebroker"
+            | "widgets"
+            | "phoneexperiencehost"
+    )
+}
+
+/// Whether Alt+Tab / the taskbar would list this window.
 fn listed(hwnd: HWND) -> bool {
+    use windows::Win32::Foundation::RECT;
     // SAFETY: read-only queries on a window handed by EnumWindows.
     unsafe {
         if !IsWindowVisible(hwnd).as_bool() || GetWindowTextLengthW(hwnd) == 0 {
@@ -56,7 +79,15 @@ fn listed(hwnd: HWND) -> bool {
         if GetWindow(hwnd, GW_OWNER).is_ok_and(|o| !o.is_invalid()) {
             return false;
         }
-        if GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 {
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_TOOLWINDOW.0 != 0 {
+            return false;
+        }
+        if ex & WS_EX_NOACTIVATE.0 != 0 && ex & WS_EX_APPWINDOW.0 == 0 {
+            return false;
+        }
+        let mut r = RECT::default();
+        if !IsIconic(hwnd).as_bool() && GetWindowRect(hwnd, &mut r).is_ok() && (r.right <= r.left || r.bottom <= r.top) {
             return false;
         }
         let mut cloaked = 0u32;
@@ -92,10 +123,7 @@ pub fn app_windows() -> Vec<AppWindow> {
             let exe = exe_of(pid)?;
             // The shell's own frames (Start, search…) are not apps.
             let name = exe.file_stem()?.to_string_lossy().to_lowercase();
-            if matches!(
-                name.as_str(),
-                "applicationframehost" | "shellexperiencehost" | "searchhost" | "startmenuexperiencehost" | "textinputhost"
-            ) {
+            if is_system_helper(&name) {
                 return None;
             }
             Some(AppWindow { id: hwnd.0 as isize, exe, title: title_of(hwnd), active: hwnd == front })
@@ -211,9 +239,7 @@ pub fn window_icon_png(id: isize, size: u32) -> Option<Vec<u8>> {
 pub fn dock_overlapped() -> bool {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetSystemMetrics, GetWindowRect, IsIconic, SM_CXSCREEN, SM_CYSCREEN,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
     let (sw, sh) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
     if sw <= 0 || sh <= 0 {
         return false;
@@ -256,10 +282,7 @@ pub fn dock_overlapped() -> bool {
         }
         if let Some(exe) = exe_of(pid) {
             let name = exe.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
-            if matches!(
-                name.as_str(),
-                "applicationframehost" | "shellexperiencehost" | "searchhost" | "startmenuexperiencehost" | "textinputhost"
-            ) {
+            if is_system_helper(&name) {
                 continue;
             }
         }
