@@ -629,6 +629,31 @@
   justify-content: space-between;
   gap: 8px;
 }
+.ctl-caption-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ctl-back {
+  border: 0;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-1);
+  font: 600 11px var(--font-ui);
+  cursor: pointer;
+}
+.ctl-back:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.ctl--drawer .ctl-section--tall {
+  flex: 1;
+  min-height: 0;
+}
+.ctl--drawer .ctl-list,
+.ctl--drawer .ctl-list--tall {
+  max-height: 232px;
+}
 .ctl-link {
   border: 0;
   padding: 2px 6px;

@@ -362,22 +362,28 @@ export function ControlsView() {
   const current = outputs.find((o) => o.default);
 
   const toggleDrawer = (next: Drawer) => {
-    setOutputsOpen(false);
     setDrawer((cur) => {
       const opening = cur === next ? null : next;
+      setOutputsOpen(opening !== null);
       if (opening === "wifi" || opening === "network") loadNet();
       if (opening === "bluetooth") loadBt();
       return opening;
     });
   };
+  const closeDrawer = () => {
+    setDrawer(null);
+    setOutputsOpen(false);
+  };
+  const drawerActive = drawer !== null || outputsOpen;
 
-  const btConnected = (bt ?? []).filter((d) => d.connected);
+  const btDevices = (bt ?? []).filter((d) => !/RFCOMM|Enumerator|Transport Driver/i.test(d.name));
+  const btConnected = btDevices.filter((d) => d.connected);
   const btSubtitle = btConnected.length === 1 ? btConnected[0].name : btConnected.length > 1 ? `${btConnected.length} connected` : null;
   const wifiSubtitle = net?.wifiSsid ? `${net.wifiSsid}${net.wifiSignal != null ? ` · ${net.wifiSignal}%` : ""}` : null;
   const eth = net?.ethernet ?? null;
 
   return (
-    <div className="ctl">
+    <div className={`ctl ${drawerActive ? "ctl--drawer" : ""}`}>
       <div className="ctl-toggles">
         {radios.map((r) => (
           <Toggle
@@ -411,61 +417,68 @@ export function ControlsView() {
         )}
       </div>
 
-      <QuickChips />
+      {!drawerActive && (
+        <>
+          <QuickChips />
 
-      {outputs.length > 0 && (
-        <motion.button
-          className={`ctl-current ${outputsOpen ? "ctl-current--open" : ""}`}
-          whileTap={{ scale: 0.98 }}
-          transition={spring}
-          onClick={(e) => {
-            e.stopPropagation();
-            setDrawer(null);
-            setOutputsOpen(!outputsOpen);
-          }}
-        >
-          {current && <OutputIcon form={current.form} />}
-          <span className="ctl-current-label">{t.output}</span>
-          <span className="ctl-current-name">{current?.name ?? t.noOutput}</span>
-          <Chevron open={outputsOpen} />
-        </motion.button>
-      )}
+          {outputs.length > 0 && (
+            <motion.button
+              className="ctl-current"
+              whileTap={{ scale: 0.98 }}
+              transition={spring}
+              onClick={(e) => {
+                e.stopPropagation();
+                setDrawer(null);
+                setOutputsOpen(true);
+              }}
+            >
+              {current && <OutputIcon form={current.form} />}
+              <span className="ctl-current-label">{t.output}</span>
+              <span className="ctl-current-name">{current?.name ?? t.noOutput}</span>
+              <Chevron open={false} />
+            </motion.button>
+          )}
 
-      <div className="ctl-row">
-      {volume && (
-        <PillSlider big level={volume.level} muted={volume.muted} label={t.volume} onLevel={(l) => ctl.setVolume(l).catch(ignore)}>
-          <button
-            className="ctl-pill-icon"
-            aria-label={volume.muted ? t.unmute : t.mute}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              ctl.setMute(!volume.muted).catch(ignore).finally(refreshControls);
-            }}
-          >
-            <SpeakerIcon size={17} muted={volume.muted} />
-          </button>
-          <span className="ctl-pill-label">{t.volume}</span>
-        </PillSlider>
+          <div className="ctl-row">
+            {volume && (
+              <PillSlider big level={volume.level} muted={volume.muted} label={t.volume} onLevel={(l) => ctl.setVolume(l).catch(ignore)}>
+                <button
+                  className="ctl-pill-icon"
+                  aria-label={volume.muted ? t.unmute : t.mute}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    ctl.setMute(!volume.muted).catch(ignore).finally(refreshControls);
+                  }}
+                >
+                  <SpeakerIcon size={17} muted={volume.muted} />
+                </button>
+                <span className="ctl-pill-label">{t.volume}</span>
+              </PillSlider>
+            )}
+            {screen?.brightness != null && (
+              <PillSlider big level={screen.brightness} muted={false} label={t.brightness} onLevel={(l) => ctl.setBrightness(l).catch(ignore)}>
+                <span className="ctl-pill-icon">
+                  <SunIcon size={17} />
+                </span>
+                <span className="ctl-pill-label">{t.brightness}</span>
+              </PillSlider>
+            )}
+          </div>
+        </>
       )}
-      {screen?.brightness != null && (
-        <PillSlider big level={screen.brightness} muted={false} label={t.brightness} onLevel={(l) => ctl.setBrightness(l).catch(ignore)}>
-          <span className="ctl-pill-icon">
-            <SunIcon size={17} />
-          </span>
-          <span className="ctl-pill-label">{t.brightness}</span>
-        </PillSlider>
-      )}
-      </div>
 
       <AnimatePresence mode="wait" initial={false}>
         {drawer === "wifi" ? (
-          <motion.div key="wifi" className="ctl-section" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.16 }}>
+          <motion.div key="wifi" className="ctl-section ctl-section--tall" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.14 }}>
             <div className="ctl-caption-row">
-              <span className="ctl-caption">Wi-Fi Networks</span>
+              <div className="ctl-caption-left">
+                <button className="ctl-back" onClick={(e) => { e.stopPropagation(); closeDrawer(); }}>‹ Back</button>
+                <span className="ctl-caption">Wi-Fi Networks</span>
+              </div>
               <button className="ctl-link" onClick={(e) => { e.stopPropagation(); ctl.openWindowsSettings("wifi").catch(ignore); }}>Settings ›</button>
             </div>
-            <div className="ctl-list">
+            <div className="ctl-list ctl-list--tall">
               {(net?.wifiNetworks ?? []).length === 0 ? (
                 <div className="ctl-empty">No Wi-Fi networks found</div>
               ) : (
@@ -490,16 +503,19 @@ export function ControlsView() {
             </div>
           </motion.div>
         ) : drawer === "bluetooth" ? (
-          <motion.div key="bluetooth" className="ctl-section" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.16 }}>
+          <motion.div key="bluetooth" className="ctl-section ctl-section--tall" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.14 }}>
             <div className="ctl-caption-row">
-              <span className="ctl-caption">Bluetooth Devices</span>
+              <div className="ctl-caption-left">
+                <button className="ctl-back" onClick={(e) => { e.stopPropagation(); closeDrawer(); }}>‹ Back</button>
+                <span className="ctl-caption">Bluetooth Devices</span>
+              </div>
               <button className="ctl-link" onClick={(e) => { e.stopPropagation(); ctl.openWindowsSettings("bluetooth").catch(ignore); }}>Settings ›</button>
             </div>
-            <div className="ctl-list">
-              {(bt ?? []).length === 0 ? (
+            <div className="ctl-list ctl-list--tall">
+              {btDevices.length === 0 ? (
                 <div className="ctl-empty">No paired Bluetooth devices</div>
               ) : (
-                (bt ?? []).map((d) => (
+                btDevices.map((d) => (
                   <button
                     key={d.name}
                     className={`ctl-output ${d.connected ? "ctl-output--on" : ""}`}
@@ -514,12 +530,15 @@ export function ControlsView() {
             </div>
           </motion.div>
         ) : drawer === "network" ? (
-          <motion.div key="network" className="ctl-section" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.16 }}>
+          <motion.div key="network" className="ctl-section ctl-section--tall" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.14 }}>
             <div className="ctl-caption-row">
-              <span className="ctl-caption">Network Links</span>
+              <div className="ctl-caption-left">
+                <button className="ctl-back" onClick={(e) => { e.stopPropagation(); closeDrawer(); }}>‹ Back</button>
+                <span className="ctl-caption">Network Links</span>
+              </div>
               <button className="ctl-link" onClick={(e) => { e.stopPropagation(); ctl.openWindowsSettings("ethernet").catch(ignore); }}>Settings ›</button>
             </div>
-            <div className="ctl-list">
+            <div className="ctl-list ctl-list--tall">
               {eth && (
                 <button className={`ctl-output ${eth.up ? "ctl-output--on" : ""}`} onClick={(e) => { e.stopPropagation(); ctl.openWindowsSettings("ethernet").catch(ignore); }}>
                   <EthernetIcon />
@@ -535,16 +554,19 @@ export function ControlsView() {
             </div>
           </motion.div>
         ) : outputsOpen ? (
-          <motion.div key="outputs" className="ctl-section" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.16 }}>
+          <motion.div key="outputs" className="ctl-section ctl-section--tall" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.14 }}>
             <div className="ctl-caption-row">
-              <span className="ctl-caption">{t.outputs}</span>
+              <div className="ctl-caption-left">
+                <button className="ctl-back" onClick={(e) => { e.stopPropagation(); closeDrawer(); }}>‹ Back</button>
+                <span className="ctl-caption">{t.outputs}</span>
+              </div>
               <button className="ctl-link" onClick={(e) => { e.stopPropagation(); ctl.openWindowsSettings("sound").catch(ignore); }}>Settings ›</button>
             </div>
             <OutputList outputs={outputs} />
           </motion.div>
         ) : (
           apps.length > 0 && (
-            <motion.div key="apps" className="ctl-section" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.16 }}>
+            <motion.div key="apps" className="ctl-section" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={{ duration: 0.14 }}>
               <div className="ctl-caption">{t.apps}</div>
               <AppList apps={apps} />
             </motion.div>
