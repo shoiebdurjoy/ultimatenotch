@@ -211,7 +211,9 @@ pub fn window_icon_png(id: isize, size: u32) -> Option<Vec<u8>> {
 pub fn dock_overlapped() -> bool {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, GetWindowRect, IsIconic, SM_CXSCREEN, SM_CYSCREEN};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetSystemMetrics, GetWindowRect, IsIconic, SM_CXSCREEN, SM_CYSCREEN,
+    };
     let (sw, sh) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
     if sw <= 0 || sh <= 0 {
         return false;
@@ -236,6 +238,20 @@ pub fn dock_overlapped() -> bool {
             continue;
         }
         if unsafe { IsIconic(hwnd).as_bool() } {
+            continue;
+        }
+        // Progman is the Desktop itself: EnumWindows is top-to-bottom in Z-order,
+        // so anything below Progman (e.g. after Win+D Show Desktop) is behind the Desktop.
+        let mut cls = [0u16; 64];
+        let clen = unsafe { GetClassNameW(hwnd, &mut cls) }.max(0) as usize;
+        let class_name = String::from_utf16_lossy(&cls[..clen]);
+        if class_name == "Progman" {
+            break;
+        }
+        if matches!(
+            class_name.as_str(),
+            "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Windows.UI.Core.CoreWindow"
+        ) {
             continue;
         }
         if let Some(exe) = exe_of(pid) {
