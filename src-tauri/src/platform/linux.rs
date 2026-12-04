@@ -286,6 +286,14 @@ pub fn brightness() -> Option<u8> {
     None
 }
 
+pub fn displays_brightness() -> Vec<crate::controls::DisplayBrightness> {
+    Vec::new()
+}
+
+pub fn set_display_brightness(_id: usize, _level: u8) -> Result<(), String> {
+    Err("not supported".into())
+}
+
 pub fn set_brightness(_level: u8) -> Result<(), String> {
     Err("not supported".into())
 }

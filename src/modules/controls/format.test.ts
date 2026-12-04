@@ -3,18 +3,19 @@ import { controlsContentSize, levelAt, shownLevel } from "./format";
 import { keepOrder } from "./store";
 
 describe("controlsContentSize", () => {
-  it("grows with the apps, up to three rows", () => {
-    expect(controlsContentSize(0)).toEqual([460, 196]);
-    expect(controlsContentSize(1)[1]).toBe(196 + 26 + 36);
-    expect(controlsContentSize(8)).toEqual(controlsContentSize(3));
+  it("grows cleanly for 1 and 2 full 38px app rows without cutting them off", () => {
+    expect(controlsContentSize(0)).toEqual([460, 224]);
+    expect(controlsContentSize(1)[1]).toBe(224 + 30 + 38 + 4);
+    expect(controlsContentSize(8)).toEqual(controlsContentSize(2));
   });
 
-  it("makes room for the outputs list when it unfolds", () => {
-    expect(controlsContentSize(0, true)).toEqual(controlsContentSize(3));
+  it("expands to the full spacious drawer height when Wi-Fi/Bluetooth/Outputs unfolds", () => {
+    expect(controlsContentSize(0, true)).toEqual([460, 342]);
   });
 
   it("fits under the tab bar in the window", () => {
     expect(controlsContentSize(9, true)[1] + 32).toBeLessThanOrEqual(376);
+    expect(controlsContentSize(9, false)[1] + 32).toBeLessThanOrEqual(376);
   });
 });
 

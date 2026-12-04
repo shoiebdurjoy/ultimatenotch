@@ -501,6 +501,7 @@
 
 /* Sliders: a lit fill with a soft leading edge, eased like a spring. */
 .ctl-pill {
+  flex: none;
   height: 38px;
   border-radius: 14px;
   background: var(--ctl-surface);

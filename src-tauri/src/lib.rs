@@ -306,6 +306,7 @@ pub fn run() {
             game::game_stats,
             controls::controls_screen,
             controls::controls_set_brightness,
+            controls::controls_set_display_brightness,
             controls::controls_set_warmth,
             controls::controls_set_power,
             controls::controls_network,

@@ -35,13 +35,23 @@ pub enum PowerMode {
     Performance,
 }
 
+/// One physical monitor's brightness (DDC/CI).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayBrightness {
+    pub id: usize,
+    pub name: String,
+    pub level: u8,
+}
+
 /// Mirrors `Screen` in `src/ipc/controls.ts`: read when the tab opens,
 /// apart from the audio, as DDC/CI can take a moment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Screen {
     /// None when no monitor lets software change it.
     pub brightness: Option<u8>,
+    pub displays: Vec<DisplayBrightness>,
     pub warmth: u8,
     pub power: Option<PowerMode>,
 }
@@ -258,8 +268,11 @@ pub async fn controls_set_app_mute(key: String, muted: bool) -> Result<(), Strin
 
 #[tauri::command]
 pub async fn controls_screen() -> Screen {
+    let displays = platform::displays_brightness();
+    let brightness = displays.first().map(|d| d.level);
     Screen {
-        brightness: platform::brightness(),
+        brightness,
+        displays,
         warmth: platform::warmth(),
         power: platform::power_mode(),
     }
@@ -268,6 +281,11 @@ pub async fn controls_screen() -> Screen {
 #[tauri::command]
 pub async fn controls_set_brightness(level: u8) -> Result<(), String> {
     platform::set_brightness(level)
+}
+
+#[tauri::command]
+pub async fn controls_set_display_brightness(id: usize, level: u8) -> Result<(), String> {
+    platform::set_display_brightness(id, level)
 }
 
 #[tauri::command]

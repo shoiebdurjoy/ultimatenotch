@@ -20,16 +20,24 @@ export const setAppMute = (key: string, muted: boolean) => invoke<void>("control
 
 export type PowerMode = "efficiency" | "balanced" | "performance";
 
+export interface DisplayBrightness {
+  id: number;
+  name: string;
+  level: number;
+}
+
 /** Mirrors `Screen` in `src-tauri/src/controls.rs`. */
 export interface Screen {
   /** null when no monitor lets software change it (DDC/CI off). */
   brightness: number | null;
+  displays: DisplayBrightness[];
   warmth: number;
   power: PowerMode | null;
 }
 
 export const getScreen = () => invoke<Screen>("controls_screen");
 export const setBrightness = (level: number) => invoke<void>("controls_set_brightness", { level });
+export const setDisplayBrightness = (id: number, level: number) => invoke<void>("controls_set_display_brightness", { id, level });
 export const setWarmth = (level: number) => invoke<void>("controls_set_warmth", { level });
 export const setPower = (mode: PowerMode) => invoke<void>("controls_set_power", { mode });
 

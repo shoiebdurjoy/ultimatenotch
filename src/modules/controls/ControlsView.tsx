@@ -322,7 +322,7 @@ function QuickChips() {
   );
 }
 
-type Drawer = "wifi" | "bluetooth" | "network" | null;
+type Drawer = "wifi" | "bluetooth" | "network" | "displays" | null;
 
 function formatSpeed(mbps: number | null): string {
   if (!mbps) return "";
@@ -457,11 +457,39 @@ export function ControlsView() {
               </PillSlider>
             )}
             {screen?.brightness != null && (
-              <PillSlider big level={screen.brightness} muted={false} label={t.brightness} onLevel={(l) => ctl.setBrightness(l).catch(ignore)}>
-                <span className="ctl-pill-icon">
-                  <SunIcon size={17} />
+              <PillSlider
+                big
+                level={screen.brightness}
+                muted={false}
+                label={t.brightness}
+                onLevel={(l) => {
+                  patchScreen({ brightness: l, displays: (screen.displays ?? []).map((d) => ({ ...d, level: l })) });
+                  ctl.setBrightness(l).catch(ignore);
+                }}
+              >
+                {(screen.displays ?? []).length >= 2 ? (
+                  <button
+                    className="ctl-pill-icon"
+                    title="Per-display brightness"
+                    aria-label="Per-display brightness"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      refreshScreen();
+                      toggleDrawer("displays");
+                    }}
+                  >
+                    <SunIcon size={17} />
+                  </button>
+                ) : (
+                  <span className="ctl-pill-icon">
+                    <SunIcon size={17} />
+                  </span>
+                )}
+                <span className="ctl-pill-label">
+                  {t.brightness}
+                  {(screen.displays ?? []).length >= 2 ? ` · ${screen.displays.length}` : ""}
                 </span>
-                <span className="ctl-pill-label">{t.brightness}</span>
               </PillSlider>
             )}
           </div>
@@ -551,6 +579,36 @@ export function ControlsView() {
                 <span className="ctl-output-name">{net?.wifiSsid ?? "Wi-Fi"}</span>
                 <span className="ctl-meta">{net?.wifiSsid ? [net.wifiSignal != null ? `${net.wifiSignal}%` : "", net.wifiIp].filter(Boolean).join(" · ") : "Not connected"}</span>
               </button>
+            </div>
+          </motion.div>
+        ) : drawer === "displays" ? (
+          <motion.div key="displays" className="ctl-section ctl-section--tall" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.14 }}>
+            <div className="ctl-caption-row">
+              <div className="ctl-caption-left">
+                <button className="ctl-back" onClick={(e) => { e.stopPropagation(); closeDrawer(); }}>‹ Back</button>
+                <span className="ctl-caption">Display Brightness</span>
+              </div>
+              <button className="ctl-link" onClick={(e) => { e.stopPropagation(); refreshScreen(); }}>Refresh</button>
+            </div>
+            <div className="ctl-list ctl-list--tall">
+              {(screen?.displays ?? []).map((d) => (
+                <PillSlider
+                  key={d.id}
+                  level={d.level}
+                  muted={false}
+                  label={d.name}
+                  onLevel={(l) => {
+                    const next = (screen?.displays ?? []).map((x) => (x.id === d.id ? { ...x, level: l } : x));
+                    patchScreen({ displays: next, brightness: next[0]?.level ?? l });
+                    ctl.setDisplayBrightness(d.id, l).catch(ignore);
+                  }}
+                >
+                  <span className="ctl-pill-icon">
+                    <SunIcon size={15} />
+                  </span>
+                  <span className="ctl-pill-label">{d.name}</span>
+                </PillSlider>
+              ))}
             </div>
           </motion.div>
         ) : outputsOpen ? (

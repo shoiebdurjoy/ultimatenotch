@@ -31,26 +31,12 @@ fn monitors() -> Vec<HMONITOR> {
     out
 }
 
-/// Runs `f` on each physical monitor, then releases them.
-fn each_physical<T>(mut f: impl FnMut(&PHYSICAL_MONITOR) -> Option<T>) -> Vec<T> {
-    let mut out = Vec::new();
-    for m in monitors() {
-        let mut count = 0;
-        // SAFETY: plain queries; the handles are destroyed below.
-        unsafe {
-            if GetNumberOfPhysicalMonitorsFromHMONITOR(m, &mut count).is_err() || count == 0 {
-                continue;
-            }
-            let mut list = vec![PHYSICAL_MONITOR::default(); count as usize];
-            if GetPhysicalMonitorsFromHMONITOR(m, &mut list).is_err() {
-                continue;
-            }
-            out.extend(list.iter().filter_map(&mut f));
-            let _ = DestroyPhysicalMonitors(&list);
-        }
-    }
-    out
-}
+/// Serializes all DDC/CI I2C calls so rapid drags never collide on the monitor bus.
+static DDC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Cached (min, max) DDC/CI brightness range per monitor index, avoiding a slow
+/// GetMonitorBrightness read before every single SetMonitorBrightness write.
+static DDC_RANGES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<usize, (u32, u32)>>> =
+    std::sync::LazyLock::new(Default::default);
 
 /// (min, current, max) brightness of a physical monitor over DDC/CI.
 fn read_level(p: &PHYSICAL_MONITOR) -> Option<(u32, u32, u32)> {
@@ -60,14 +46,59 @@ fn read_level(p: &PHYSICAL_MONITOR) -> Option<(u32, u32, u32)> {
     (ok != 0 && max > min).then_some((min, cur, max))
 }
 
+fn monitor_label(index: usize, primary: bool, p: &PHYSICAL_MONITOR) -> String {
+    let raw = p.szPhysicalMonitorDescription;
+    let end = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
+    let desc = String::from_utf16_lossy(&raw[..end]).trim().to_owned();
+    let generic = desc.is_empty() || desc.eq_ignore_ascii_case("Generic PnP Monitor") || desc.eq_ignore_ascii_case("Generic Non-PnP Monitor");
+    if generic {
+        if primary { format!("Display {} (Main)", index + 1) } else { format!("Display {}", index + 1) }
+    } else {
+        desc
+    }
+}
+
+/// Every DDC/CI-capable physical monitor with its independent 0–100 brightness.
+pub fn displays_brightness() -> Vec<crate::controls::DisplayBrightness> {
+    let _guard = DDC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut out = Vec::new();
+    let mut idx = 0usize;
+    let mut ranges = DDC_RANGES.lock().unwrap_or_else(|e| e.into_inner());
+    for m in monitors() {
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        let primary = unsafe { GetMonitorInfoW(m, &mut info.monitorInfo).as_bool() } && (info.monitorInfo.dwFlags & 1 != 0);
+        let mut count = 0;
+        unsafe {
+            if GetNumberOfPhysicalMonitorsFromHMONITOR(m, &mut count).is_err() || count == 0 {
+                continue;
+            }
+            let mut list = vec![PHYSICAL_MONITOR::default(); count as usize];
+            if GetPhysicalMonitorsFromHMONITOR(m, &mut list).is_err() {
+                continue;
+            }
+            for p in &list {
+                let id = idx;
+                idx += 1;
+                if let Some((min, cur, max)) = read_level(p) {
+                    ranges.insert(id, (min, max));
+                    out.push(crate::controls::DisplayBrightness {
+                        id,
+                        name: monitor_label(id, primary, p),
+                        level: percent(min, cur.clamp(min, max), max),
+                    });
+                }
+            }
+            let _ = DestroyPhysicalMonitors(&list);
+        }
+    }
+    out
+}
+
 /// Brightness 0–100 of the first monitor that reports it (DDC/CI);
 /// None when no monitor lets software change it.
 pub fn brightness() -> Option<u8> {
-    each_physical(|p| {
-        read_level(p).map(|(min, cur, max)| percent(min, cur.clamp(min, max), max))
-    })
-    .into_iter()
-    .next()
+    displays_brightness().into_iter().next().map(|d| d.level)
 }
 
 /// A raw level as 0–100, rounded.
@@ -75,17 +106,88 @@ pub fn percent(min: u32, cur: u32, max: u32) -> u8 {
     (((cur - min) * 100 + (max - min) / 2) / (max - min)) as u8
 }
 
-/// Sets every monitor that accepts it. DDC/CI is slow (tens of ms per
-/// monitor), so the command runs off the main thread.
-pub fn set_brightness(level: u8) -> Result<(), String> {
+fn write_ddc(p: &PHYSICAL_MONITOR, id: usize, level: u32) -> bool {
+    let range = {
+        let cached = DDC_RANGES.lock().unwrap_or_else(|e| e.into_inner()).get(&id).copied();
+        match cached {
+            Some(r) => Some(r),
+            None => read_level(p).map(|(min, _, max)| {
+                DDC_RANGES.lock().unwrap_or_else(|e| e.into_inner()).insert(id, (min, max));
+                (min, max)
+            }),
+        }
+    };
+    let Some((min, max)) = range else {
+        return false;
+    };
+    let raw = min + ((max - min) * level + 50) / 100;
+    // SAFETY: serialized DDC/CI write on a live physical monitor; retry once if monitor I2C drops a packet.
+    if unsafe { SetMonitorBrightness(p.hPhysicalMonitor, raw) } != 0 {
+        return true;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(35));
+    unsafe { SetMonitorBrightness(p.hPhysicalMonitor, raw) != 0 }
+}
+
+/// Sets one specific physical monitor's brightness (0–100) over DDC/CI.
+pub fn set_display_brightness(target_id: usize, level: u8) -> Result<(), String> {
+    let _guard = DDC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let level = u32::from(level.min(100));
-    let done = each_physical(|p| {
-        let (min, _, max) = read_level(p)?;
-        // SAFETY: a DDC/CI call on a live physical monitor.
-        (unsafe { SetMonitorBrightness(p.hPhysicalMonitor, min + (max - min) * level / 100) } != 0)
-            .then_some(())
-    });
-    if done.is_empty() {
+    let mut idx = 0usize;
+    let mut ok = false;
+    for m in monitors() {
+        let mut count = 0;
+        unsafe {
+            if GetNumberOfPhysicalMonitorsFromHMONITOR(m, &mut count).is_err() || count == 0 {
+                continue;
+            }
+            let mut list = vec![PHYSICAL_MONITOR::default(); count as usize];
+            if GetPhysicalMonitorsFromHMONITOR(m, &mut list).is_err() {
+                continue;
+            }
+            for p in &list {
+                let id = idx;
+                idx += 1;
+                if id == target_id {
+                    ok = write_ddc(p, id, level);
+                }
+            }
+            let _ = DestroyPhysicalMonitors(&list);
+        }
+        if ok {
+            break;
+        }
+    }
+    if ok { Ok(()) } else { Err("display refused brightness".into()) }
+}
+
+/// Sets every monitor that accepts it (serialized + cached range + retry).
+pub fn set_brightness(level: u8) -> Result<(), String> {
+    let _guard = DDC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let level = u32::from(level.min(100));
+    let mut idx = 0usize;
+    let mut done = 0usize;
+    for m in monitors() {
+        let mut count = 0;
+        unsafe {
+            if GetNumberOfPhysicalMonitorsFromHMONITOR(m, &mut count).is_err() || count == 0 {
+                continue;
+            }
+            let mut list = vec![PHYSICAL_MONITOR::default(); count as usize];
+            if GetPhysicalMonitorsFromHMONITOR(m, &mut list).is_err() {
+                continue;
+            }
+            for p in &list {
+                let id = idx;
+                idx += 1;
+                if write_ddc(p, id, level) {
+                    done += 1;
+                }
+            }
+            let _ = DestroyPhysicalMonitors(&list);
+        }
+    }
+    if done == 0 {
         Err("no monitor accepts brightness".into())
     } else {
         Ok(())
