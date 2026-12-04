@@ -84,7 +84,7 @@ export interface DeskWidget {
   y?: number | null;
 }
 
-export type DeskKind = "clock" | "weather" | "calendar" | "stats" | "todos" | "media";
+export type DeskKind = "clock" | "weather" | "calendar" | "stats" | "todos" | "media" | "focus";
 
 export type Theme = "black" | "graphite" | "midnight" | "glass";
 

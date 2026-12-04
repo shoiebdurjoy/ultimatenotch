@@ -25,7 +25,7 @@ const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
 type W = Settings["widgets"];
 type G = Settings["general"];
-const DESK_KINDS: DeskKind[] = ["clock", "weather", "calendar", "stats", "todos", "media"];
+const DESK_KINDS: DeskKind[] = ["clock", "weather", "calendar", "stats", "todos", "media", "focus"];
 
 const setW = (patch: Partial<W>) => updateSettings((s) => ({ ...s, widgets: { ...s.widgets, ...patch } })).catch(ignore);
 const setG = (patch: Partial<G>) => updateSettings((s) => ({ ...s, general: { ...s.general, ...patch } })).catch(ignore);

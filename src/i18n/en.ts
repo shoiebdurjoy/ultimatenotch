@@ -337,7 +337,7 @@ export const en: Messages = {
   hub: {
     desk: "Desktop widgets",
     deskHint: "Drag a widget anywhere on the desktop; it stays there.",
-    deskKinds: { clock: "Clock", weather: "Weather", calendar: "Calendar", stats: "PC load", todos: "Reminders", media: "Now Playing" },
+    deskKinds: { clock: "Clock", weather: "Weather", calendar: "Calendar", stats: "PC load", todos: "Reminders", media: "Now Playing", focus: "Focus Week" },
     deskOn: "Widgets on",
     deskShow: "Widgets hidden: show",
     dockApps: "Dock apps",

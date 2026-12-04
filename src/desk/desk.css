@@ -346,3 +346,169 @@ body,
   height: 42px;
   background: rgba(255, 255, 255, 0.18);
 }
+
+/* Focus Week Desktop Widget (368×188) */
+.dw-focus {
+  display: flex;
+  gap: 14px;
+  height: 100%;
+}
+.dw-focus-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1.05;
+  min-width: 0;
+}
+.dw-focus-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dw-score-ring {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  flex: none;
+}
+.dw-score-ring svg { transform: rotate(-90deg); }
+.dw-ring-fill--cyan { stroke: #6fd6ff; }
+.dw-score-num {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.dw-focus-kpi {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.dw-focus-big {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.15;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.dw-focus-big small { font-size: 10.5px; font-weight: 700; }
+.dw-up { color: #7ee08a; }
+.dw-down { color: #ffb547; }
+.dw-focus-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.dw-focus-pills span {
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.dw-focus-apps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.8);
+}
+.dw-focus-app {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dw-focus-app b { color: #fff; font-weight: 650; }
+.dw-focus-right {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+}
+.dw-focus-toggle {
+  display: flex;
+  align-self: flex-end;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.dw-focus-toggle button {
+  border: 0;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.65);
+  font: 700 10px inherit;
+  cursor: pointer;
+}
+.dw-focus-toggle button.on {
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
+.dw-focus-bars {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+  flex: 1;
+}
+.dw-fbar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.dw-fbar-track {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.dw-fbar-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(111, 214, 255, 0.65);
+  border-radius: 4px;
+}
+.dw-fbar-fill--best { background: #6fd6ff; }
+.dw-fbar--sel .dw-fbar-track { box-shadow: 0 0 0 1.5px #fff; }
+.dw-fbar-lbl { font-size: 9.5px; font-weight: 650; opacity: 0.75; }
+.dw-focus-rhythm {
+  display: grid;
+  grid-template-columns: repeat(24, 1fr);
+  gap: 2px;
+  flex: 1;
+  align-items: end;
+  padding-bottom: 6px;
+}
+.dw-fhr {
+  position: relative;
+  height: 100%;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.dw-fhr i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: #6fd6ff;
+  border-radius: 2px;
+}

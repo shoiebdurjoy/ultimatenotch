@@ -25,7 +25,7 @@ import { Pet, type PetMood, type Trick } from "./pet/Pet";
 import type { Learned } from "./pet/learn";
 import { line, type Persona, type Say } from "./pet/lines";
 import { setAwakeState, setCardPane, setCompanionStatus, setReminderList, useCompanionRuntime, type CardPane } from "./store";
-import { appName, dateKey, weekReview } from "./week";
+import { appName, dateKey, DEFAULT_GOAL_HOURS, formatMinuteOfDay, formatWeekMarkdown, heatmapDays, weekReview } from "./week";
 import { clean, scanClean, type CleanItem } from "../../ipc/tools";
 import { getPcLive, mbit, rate, runSpeedTest, size, type PcLive, type SpeedTest } from "../../ipc/pc";
 import { hasTodos, parseNote, toggleTodo } from "./note";
@@ -454,62 +454,324 @@ function UsagePane({ usage, name }: { usage: readonly AgentUsage[]; name(agent: 
   );
 }
 
-/** The week in review: focus per day, how it compares, and one tip. */
+const GOAL_STEPS = [2, 3, 4, 6];
+const GOAL_KEY = "companion.goalHours";
+
+function loadGoalHours(): number {
+  try {
+    const n = Number(localStorage.getItem(GOAL_KEY));
+    return GOAL_STEPS.includes(n) ? n : DEFAULT_GOAL_HOURS;
+  } catch {
+    return DEFAULT_GOAL_HOURS;
+  }
+}
+
+type WeekSub = "overview" | "rhythm" | "apps" | "trend";
+
+/** Interactive 4-view Week Intelligence dashboard: Overview, 24h Rhythm, Apps & Categories, 8-Week Heatmap. */
 function WeekPane({ learned, name }: { learned: Learned; name: string }) {
   const t = useT().companion.week;
-  const hour = (h: number) => `${String(h).padStart(2, "0")}:00`;
-  const insights = [
-    learned.peakStart !== null ? t.learnedPeak(hour(learned.peakStart), hour(learned.peakStart + 2)) : null,
-    learned.distractHour !== null ? t.learnedDrift(hour(learned.distractHour)) : null,
-    learned.acceptRate !== null ? t.learnedNudges(Math.round(learned.acceptRate * 100)) : null,
-  ].filter(Boolean);
+  const [sub, setSub] = useState<WeekSub>("overview");
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [goalHours, setGoalHours] = useState<number>(loadGoalHours);
+  const [copied, setCopied] = useState(false);
   const [history, setHistory] = useState<CompanionDay[] | null>(null);
+
   useEffect(() => {
     let live = true;
-    getHistory(14)
+    getHistory(60)
       .then((h) => live && setHistory(h))
       .catch(() => live && setHistory([]));
     return () => {
       live = false;
     };
   }, []);
+
   if (!history) return <div className="companion-list" />;
-  const review = weekReview(history);
-  const top = Math.max(...review.days.map((d) => d.focusMs), 1);
+  const goalMs = goalHours * 3_600_000;
+  const review = weekReview(history, new Date(), weekOffset, goalMs);
+  const selectedDay = selectedDate ? review.days.find((d) => d.date === selectedDate) ?? null : null;
+  const chartMax = Math.max(goalMs, ...review.days.map((d) => d.focusMs + d.distractingMs), 3_600_000);
+  const goalPct = Math.min(96, Math.round((goalMs / chartMax) * 100));
   const weekday = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: "narrow" });
+  const shortDate = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  const rangeLabel = weekOffset === 0 ? "This week" : weekOffset === 1 ? "Last week" : `${weekOffset}w ago`;
+
+  const cycleGoal = () => {
+    const next = GOAL_STEPS[(GOAL_STEPS.indexOf(goalHours) + 1) % GOAL_STEPS.length];
+    setGoalHours(next);
+    try {
+      localStorage.setItem(GOAL_KEY, String(next));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const copyReport = () => {
+    const md = formatWeekMarkdown(review, formatSpan);
+    navigator.clipboard?.writeText(md).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1400);
+  };
+
+  const activeHours = selectedDay ? selectedDay.hours : review.hours;
+  const activeDistractHours = selectedDay ? selectedDay.distractHours : review.distractHours;
+  const maxHourMin = Math.max(...activeHours.map((m, i) => m + (activeDistractHours[i] ?? 0)), 1);
+
+  const heat = heatmapDays(history, new Date(), 56, goalMs);
+  const total30dMs = heat.slice(-30).reduce((s, c) => s + c.focusMs, 0);
+
+  const hourFmt = (h: number) => `${String(h).padStart(2, "0")}:00`;
+  const peakRange =
+    review.peakHour !== null
+      ? `${hourFmt(review.peakHour)}–${hourFmt((review.peakHour + 2) % 24)}`
+      : learned.peakStart !== null
+        ? `${hourFmt(learned.peakStart)}–${hourFmt((learned.peakStart + 2) % 24)}`
+        : "Learning…";
+
   return (
     <div className="companion-list companion-week">
-      <div className="companion-chart" role="img" aria-label={t.chart(formatSpan(review.totalMs))}>
-        {review.days.map((d) => (
-          <div key={d.date} className="companion-chart-day" title={`${d.date} · ${formatSpan(d.focusMs)}`}>
-            <span className="companion-chart-bar">
-              <span className={`companion-chart-fill ${review.best?.date === d.date ? "companion-chart-fill--best" : ""}`} style={{ transform: `scaleY(${d.focusMs / top})` }} />
-            </span>
-            <span className="companion-chart-label">{weekday(d.date)}</span>
-          </div>
-        ))}
+      <div className="cw-bar">
+        <div className="cw-subtabs" role="tablist">
+          {(["overview", "rhythm", "apps", "trend"] as const).map((k) => (
+            <button
+              key={k}
+              role="tab"
+              aria-selected={sub === k}
+              className={`cw-subtab ${sub === k ? "cw-subtab--on" : ""}`}
+              onClick={stop(() => setSub(k))}
+            >
+              {k === "overview" ? "Week" : k === "rhythm" ? "24h" : k === "apps" ? "Apps" : "60d"}
+            </button>
+          ))}
+        </div>
+        <div className="cw-nav">
+          <button className="cw-nav-btn" title="Previous week" disabled={weekOffset >= 7} onClick={stop(() => { setWeekOffset((w) => Math.min(7, w + 1)); setSelectedDate(null); })}>
+            ‹
+          </button>
+          <span className="cw-range">{rangeLabel}</span>
+          <button className="cw-nav-btn" title="Next week" disabled={weekOffset === 0} onClick={stop(() => { setWeekOffset((w) => Math.max(0, w - 1)); setSelectedDate(null); })}>
+            ›
+          </button>
+          <button className="cw-nav-btn" title="Copy Markdown report" onClick={stop(copyReport)}>
+            {copied ? "✓" : "⎘"}
+          </button>
+        </div>
       </div>
-      <p className="companion-week-line">
-        <strong>{formatSpan(review.totalMs)}</strong> {t.focused}
-        {review.changePct !== null && (
-          <span className={review.changePct >= 0 ? "companion-up" : "companion-down"}>
-            {" "}
-            {review.changePct >= 0 ? "▲" : "▼"} {Math.abs(review.changePct)}%
-          </span>
-        )}
-        {" · "}
-        {t.perDay(formatSpan(review.avgMs))}
-      </p>
-      <p className="companion-week-line">
-        {t.counts(review.sessions, review.breaks, review.agentTasks)}
-        {review.lateNights > 0 && ` · ${t.lateNights(review.lateNights)}`}
-        {review.distractingMs > 0 && ` · ${t.distracting(formatSpan(review.distractingMs))}`}
-      </p>
-      {review.topApps.length > 0 && <p className="companion-week-line companion-week-apps">{review.topApps.map(([app, ms]) => `${app} ${formatSpan(ms)}`).join(" · ")}</p>}
-      <p className="companion-week-tip">{t.tips[review.tip]}</p>
-      <p className="companion-week-line companion-learned">
-        {insights.length ? `${t.learned(name)} ${insights.join(" · ")}` : t.learning(name, learned.days)}
-      </p>
+
+      {sub === "overview" && (
+        <>
+          <div className="cw-hero">
+            <span className="cw-score" title="Weekly Focus Score (deep work, goal consistency, breaks, sleep)">
+              <b>{review.focusScore}</b>
+              <small>/100</small>
+            </span>
+            <div className="cw-hero-main">
+              <div className="cw-hero-top">
+                <strong>{selectedDay ? formatSpan(selectedDay.focusMs) : formatSpan(review.totalMs)}</strong>
+                {!selectedDay && review.changePct !== null && (
+                  <span className={review.changePct >= 0 ? "companion-up" : "companion-down"}>
+                    {review.changePct >= 0 ? "▲" : "▼"} {Math.abs(review.changePct)}%
+                  </span>
+                )}
+                {selectedDay && (
+                  <button className="cw-pill-btn" onClick={stop(() => setSelectedDate(null))}>
+                    {shortDate(selectedDay.date)} ×
+                  </button>
+                )}
+              </div>
+              <div className="cw-hero-sub">
+                {review.currentStreak > 0 && <span className="cw-streak">🔥 {review.currentStreak}d</span>}
+                <button className="cw-goal-btn" title="Click to change daily focus goal" onClick={stop(cycleGoal)}>
+                  Goal {goalHours}h
+                </button>
+                <span>{selectedDay ? `${formatMinuteOfDay(selectedDay.firstActive)}–${formatMinuteOfDay(selectedDay.lastActive)}` : t.perDay(formatSpan(review.avgMs))}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="companion-chart cw-chart" role="img" aria-label={t.chart(formatSpan(review.totalMs))}>
+            <span className="cw-goal-line" style={{ bottom: `calc(${goalPct}% + 13px)` }} aria-hidden="true" />
+            {review.days.map((d) => {
+              const sel = selectedDate === d.date;
+              const best = review.best?.date === d.date;
+              const focusFrac = Math.min(1, d.focusMs / chartMax);
+              const distFrac = Math.min(1 - focusFrac, d.distractingMs / chartMax);
+              return (
+                <button
+                  key={d.date}
+                  className={`companion-chart-day cw-day-btn ${sel ? "cw-day-btn--sel" : ""}`}
+                  title={`${shortDate(d.date)} · ${formatSpan(d.focusMs)} focus${d.distractingMs ? ` · ${formatSpan(d.distractingMs)} drift` : ""}`}
+                  onClick={stop(() => setSelectedDate((cur) => (cur === d.date ? null : d.date)))}
+                >
+                  <span className="companion-chart-bar">
+                    {distFrac > 0 && (
+                      <span
+                        className="cw-chart-drift"
+                        style={{ height: `${distFrac * 100}%`, bottom: `${focusFrac * 100}%` }}
+                      />
+                    )}
+                    <span
+                      className={`companion-chart-fill ${best ? "companion-chart-fill--best" : ""}`}
+                      style={{ transform: `scaleY(${focusFrac})` }}
+                    />
+                  </span>
+                  <span className="companion-chart-label">{weekday(d.date)}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="cw-grid">
+            <div className="cw-stat">
+              <span>Deep work</span>
+              <b>{selectedDay ? (selectedDay.focusMs + selectedDay.distractingMs > 0 ? `${Math.round((selectedDay.focusMs / (selectedDay.focusMs + selectedDay.distractingMs)) * 100)}%` : "–") : `${review.deepWorkPct}%`}</b>
+            </div>
+            <div className="cw-stat">
+              <span>AI tasks</span>
+              <b>{selectedDay ? selectedDay.agentTasks : review.agentTasks}</b>
+            </div>
+            <div className="cw-stat">
+              <span>Sessions · Breaks</span>
+              <b>{selectedDay ? `${selectedDay.sessions} · ${selectedDay.breaks}` : `${review.sessions} · ${review.breaks}`}</b>
+            </div>
+            <div className="cw-stat">
+              <span>Late nights</span>
+              <b>{selectedDay ? (selectedDay.lateMs > 0 ? formatSpan(selectedDay.lateMs) : "0") : `${review.lateNights}d`}</b>
+            </div>
+          </div>
+        </>
+      )}
+
+      {sub === "rhythm" && (
+        <>
+          <div className="cw-rhythm" aria-label="24-hour focus and distraction rhythm">
+            {activeHours.map((m, h) => {
+              const dm = activeDistractHours[h] ?? 0;
+              const fPct = (m / maxHourMin) * 100;
+              const dPct = (dm / maxHourMin) * 100;
+              const isPeak = review.peakHour !== null && (h === review.peakHour || h === review.peakHour + 1);
+              return (
+                <div key={h} className="cw-hr" title={`${hourFmt(h)} · ${m}m focus${dm ? ` · ${dm}m drift` : ""}`}>
+                  <span className="cw-hr-track">
+                    {dPct > 0 && <span className="cw-hr-drift" style={{ height: `${dPct}%`, bottom: `${fPct}%` }} />}
+                    <span className={`cw-hr-fill ${isPeak ? "cw-hr-fill--peak" : ""}`} style={{ height: `${fPct}%` }} />
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          <div className="cw-hr-axis">
+            <span>12a</span>
+            <span>6a</span>
+            <span>12p</span>
+            <span>6p</span>
+            <span>11p</span>
+          </div>
+          <div className="cw-grid">
+            <div className="cw-stat">
+              <span>Peak 2h window</span>
+              <b>{peakRange}</b>
+            </div>
+            <div className="cw-stat">
+              <span>Drift hour</span>
+              <b>{review.driftHour !== null ? hourFmt(review.driftHour) : "None"}</b>
+            </div>
+            <div className="cw-stat">
+              <span>Typical day</span>
+              <b>{review.avgStartMin !== null ? `${formatMinuteOfDay(review.avgStartMin)}–${formatMinuteOfDay(review.avgEndMin)}` : "–"}</b>
+            </div>
+            <div className="cw-stat">
+              <span>After midnight</span>
+              <b>{review.lateMs > 0 ? formatSpan(review.lateMs) : "0 min"}</b>
+            </div>
+          </div>
+        </>
+      )}
+
+      {sub === "apps" && (
+        <>
+          {review.categories.length > 0 && (
+            <div className="cw-cats">
+              <div className="cw-cat-bar">
+                {review.categories.map((c) => (
+                  <span key={c.id} className={`cw-cat-seg cw-cat--${c.id}`} style={{ width: `${Math.max(4, c.pct)}%` }} title={`${c.label} · ${c.pct}%`} />
+                ))}
+              </div>
+              <div className="cw-cat-legend">
+                {review.categories.slice(0, 4).map((c) => (
+                  <span key={c.id} className="cw-cat-chip">
+                    <i className={`cw-cat--${c.id}`} />
+                    {c.label} {c.pct}%
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="cw-apps">
+            {(selectedDay ? selectedDay.apps.map(([app, ms]) => ({ name: app, ms, pct: selectedDay.focusMs > 0 ? Math.round((ms / selectedDay.focusMs) * 100) : 0, changePct: null as number | null })) : review.appTrends).map((a, _, arr) => {
+              const topMs = arr[0]?.ms || 1;
+              return (
+                <div key={a.name} className="cw-app-row">
+                  <span className="cw-app-name">{a.name}</span>
+                  <span className="cw-app-track">
+                    <span className="cw-app-fill" style={{ width: `${Math.max(4, (a.ms / topMs) * 100)}%` }} />
+                  </span>
+                  <span className="cw-app-time">{formatSpan(a.ms)}</span>
+                  {a.changePct !== null && (
+                    <span className={`cw-app-delta ${a.changePct >= 0 ? "companion-up" : "companion-down"}`}>
+                      {a.changePct >= 0 ? "+" : ""}{a.changePct}%
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+            {review.appTrends.length === 0 && <p className="companion-empty">No app activity yet</p>}
+          </div>
+        </>
+      )}
+
+      {sub === "trend" && (
+        <>
+          <div className="cw-heat" role="img" aria-label="8-week focus heatmap">
+            {heat.map((c, idx) => (
+              <button
+                key={c.date}
+                className={`cw-cell cw-cell--${c.level}`}
+                title={`${shortDate(c.date)} · ${formatSpan(c.focusMs)}`}
+                onClick={stop(() => {
+                  const daysAgo = heat.length - 1 - idx;
+                  setWeekOffset(Math.min(7, Math.floor(daysAgo / 7)));
+                  setSelectedDate(c.date);
+                  setSub("overview");
+                })}
+              />
+            ))}
+          </div>
+          <div className="cw-grid">
+            <div className="cw-stat">
+              <span>Current streak</span>
+              <b>🔥 {review.currentStreak}d</b>
+            </div>
+            <div className="cw-stat">
+              <span>Best streak</span>
+              <b>{review.bestStreak}d</b>
+            </div>
+            <div className="cw-stat">
+              <span>30-day focus</span>
+              <b>{formatSpan(total30dMs)}</b>
+            </div>
+            <div className="cw-stat">
+              <span>Best day</span>
+              <b>{review.best ? `${shortDate(review.best.date).split(",")[0]} · ${formatSpan(review.best.focusMs)}` : "–"}</b>
+            </div>
+          </div>
+          <p className="companion-week-tip">
+            <strong>{name}:</strong> {t.tips[review.tip]}
+          </p>
+        </>
+      )}
     </div>
   );
 }

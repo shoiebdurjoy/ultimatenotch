@@ -337,7 +337,7 @@ export const fr = {
   hub: {
     desk: "Widgets du bureau",
     deskHint: "Glissez un widget où vous voulez sur le bureau ; il y reste.",
-    deskKinds: { clock: "Horloge", weather: "Météo", calendar: "Calendrier", stats: "Charge du PC", todos: "Rappels", media: "En lecture" },
+    deskKinds: { clock: "Horloge", weather: "Météo", calendar: "Calendrier", stats: "Charge du PC", todos: "Rappels", media: "En lecture", focus: "Semaine" },
     deskOn: "Widgets affichés",
     deskShow: "Widgets masqués : afficher",
     dockApps: "Apps du Dock",

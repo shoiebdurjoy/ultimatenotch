@@ -14,6 +14,9 @@ import { getWidgetStats, weatherAt, weatherGlyph, type Weather } from "../ipc/wi
 import type { GameStats } from "../ipc/game";
 import { getCalendarEvents, onCalendarEvents, type CalendarEvent } from "../ipc/calendar";
 import { getMedia, onMedia, playPause, next, previous, type MediaState } from "../ipc/media";
+import { getHistory, type CompanionDay } from "../ipc/companion";
+import { formatSpan } from "../modules/companion/format";
+import { weekReview } from "../modules/companion/week";
 import { loadTodos, saveTodos, type Todo } from "../modules/widgets/todos";
 import { zoneTime } from "../modules/widgets/WidgetsView";
 import "./desk.css";
@@ -276,7 +279,107 @@ function Media() {
   );
 }
 
-const BODIES: Record<string, () => JSX.Element> = { clock: Clock, weather: WeatherCard, stats: Stats, calendar: Calendar, todos: Todos, media: Media };
+function FocusWeek() {
+  const [history, setHistory] = useState<CompanionDay[]>([]);
+  const [mode, setMode] = useState<"week" | "rhythm">("week");
+  const [selected, setSelected] = useState<string | null>(null);
+  // Zero CPU while desktop is covered; refreshes once a minute when visible.
+  useTick(() => {
+    getHistory(60)
+      .then(setHistory)
+      .catch(() => {});
+  }, 60_000);
+  const review = weekReview(history);
+  const day = selected ? review.days.find((d) => d.date === selected) ?? null : null;
+  const maxMs = Math.max(...review.days.map((d) => d.focusMs), 3_600_000);
+  const maxHr = Math.max(...review.hours, 1);
+  const weekday = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: "narrow" });
+  const c = 2 * Math.PI * 19;
+  const score = Math.max(0, Math.min(100, review.focusScore));
+  return (
+    <div className="dw-focus">
+      <div className="dw-focus-left">
+        <div className="dw-focus-head">
+          <div className="dw-score-ring">
+            <svg viewBox="0 0 46 46" width="46" height="46" aria-hidden="true">
+              <circle cx="23" cy="23" r="19" className="dw-ring-track" />
+              <circle
+                cx="23"
+                cy="23"
+                r="19"
+                className="dw-ring-fill dw-ring-fill--cyan"
+                strokeDasharray={c}
+                strokeDashoffset={c * (1 - score / 100)}
+              />
+            </svg>
+            <span className="dw-score-num">{score}</span>
+          </div>
+          <div className="dw-focus-kpi">
+            <span className="dw-label">{day ? day.date.slice(5) : "Focus Week"}</span>
+            <span className="dw-focus-big">
+              {formatSpan(day ? day.focusMs : review.totalMs)}
+              {!day && review.changePct !== null && (
+                <small className={review.changePct >= 0 ? "dw-up" : "dw-down"}>
+                  {review.changePct >= 0 ? "▲" : "▼"}
+                  {Math.abs(review.changePct)}%
+                </small>
+              )}
+            </span>
+          </div>
+        </div>
+        <div className="dw-focus-pills">
+          <span>🔥 {review.currentStreak}d</span>
+          <span>{review.deepWorkPct}% deep</span>
+          <span>{day ? day.agentTasks : review.agentTasks} AI</span>
+        </div>
+        <div className="dw-focus-apps">
+          {(day ? day.apps : review.topApps).slice(0, 2).map(([app, ms]) => (
+            <span key={app} className="dw-focus-app">
+              <b>{app}</b> {formatSpan(ms)}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="dw-focus-right">
+        <div className="dw-focus-toggle">
+          <button className={mode === "week" ? "on" : ""} onClick={() => setMode("week")}>7d</button>
+          <button className={mode === "rhythm" ? "on" : ""} onClick={() => setMode("rhythm")}>24h</button>
+        </div>
+        {mode === "week" ? (
+          <div className="dw-focus-bars">
+            {review.days.map((d) => {
+              const sel = selected === d.date;
+              const best = review.best?.date === d.date;
+              return (
+                <button
+                  key={d.date}
+                  className={`dw-fbar ${sel ? "dw-fbar--sel" : ""}`}
+                  title={`${d.date} · ${formatSpan(d.focusMs)}`}
+                  onClick={() => setSelected((cur) => (cur === d.date ? null : d.date))}
+                >
+                  <span className="dw-fbar-track">
+                    <span className={`dw-fbar-fill ${best ? "dw-fbar-fill--best" : ""}`} style={{ height: `${Math.round((d.focusMs / maxMs) * 100)}%` }} />
+                  </span>
+                  <span className="dw-fbar-lbl">{weekday(d.date)}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="dw-focus-rhythm">
+            {review.hours.map((m, h) => (
+              <span key={h} className="dw-fhr" title={`${String(h).padStart(2, "0")}:00 · ${m}m`}>
+                <i style={{ height: `${Math.round((m / maxHr) * 100)}%` }} />
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const BODIES: Record<string, () => JSX.Element> = { clock: Clock, weather: WeatherCard, stats: Stats, calendar: Calendar, todos: Todos, media: Media, focus: FocusWeek };
 
 export function DeskWidget({ kind }: { kind: string }) {
   const card = useRef<HTMLDivElement>(null);
