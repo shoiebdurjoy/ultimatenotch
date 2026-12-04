@@ -281,88 +281,141 @@ function Media() {
 
 function FocusWeek() {
   const [history, setHistory] = useState<CompanionDay[]>([]);
-  const [mode, setMode] = useState<"week" | "rhythm">("week");
+  const [mode, setMode] = useState<"week" | "apps" | "rhythm">("week");
   const [selected, setSelected] = useState<string | null>(null);
+  const [goalHours, setGoalHours] = useState<number>(() => {
+    try {
+      const n = Number(localStorage.getItem("companion.goalHours"));
+      return [2, 3, 4, 6].includes(n) ? n : DEFAULT_GOAL_HOURS;
+    } catch {
+      return DEFAULT_GOAL_HOURS;
+    }
+  });
+  // Live actionable Pomodoro / Break sprint right on the Desktop widget!
+  const [sprint, setSprint] = useState<{ kind: "focus" | "break"; endsAt: number; totalSec: number } | null>(null);
+  const [leftSec, setLeftSec] = useState(0);
+
+  useEffect(() => {
+    if (!sprint) {
+      setLeftSec(0);
+      return;
+    }
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((sprint.endsAt - Date.now()) / 1000));
+      setLeftSec(rem);
+      if (rem === 0) setSprint(null);
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [sprint]);
+
+  const toggleSprint = (kind: "focus" | "break", mins: number) => {
+    setSprint((cur) => (cur?.kind === kind ? null : { kind, endsAt: Date.now() + mins * 60_000, totalSec: mins * 60 }));
+  };
+
   // Zero CPU while desktop is covered; refreshes once a minute when visible.
   useTick(() => {
     getHistory(60)
       .then(setHistory)
       .catch(() => {});
   }, 60_000);
-  const goalMs = DEFAULT_GOAL_HOURS * 3_600_000;
+
+  const goalMs = goalHours * 3_600_000;
   const review = weekReview(history, new Date(), 0, goalMs);
   const todayKey = dateKey(new Date());
+  const todayDay = review.days.find((d) => d.date === todayKey) ?? review.days[review.days.length - 1];
   const day = selected ? review.days.find((d) => d.date === selected) ?? null : null;
+  const focusMs = day ? day.focusMs : todayDay?.focusMs ?? 0;
+  const goalPct = Math.min(100, Math.round((focusMs / Math.max(1, goalMs)) * 100));
+  const remMs = Math.max(0, goalMs - focusMs);
+
   const maxMs = Math.max(...review.days.map((d) => d.focusMs), goalMs);
   const activeHours = day ? day.hours : review.hours;
   const maxHr = Math.max(...activeHours, 1);
+  const activeApps = (day ? day.apps : todayDay?.apps ?? review.topApps).slice(0, 3);
+  const topAppMs = activeApps[0]?.[1] || 1;
+
   const weekday = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: "narrow" });
   const dayLabel = (date: string) =>
     date === todayKey ? "Today" : new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  const fmtSec = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+
   const c = 2 * Math.PI * 19;
-  const ringVal = day
-    ? Math.min(100, Math.round((day.focusMs / goalMs) * 100))
-    : Math.max(0, Math.min(100, review.focusScore));
-  const peakText =
-    review.peakHour !== null
-      ? `Peak ${String(review.peakHour).padStart(2, "0")}:00`
-      : null;
+  const ringFrac = sprint ? Math.max(0, leftSec / sprint.totalSec) : goalPct / 100;
+
+  const cycleGoal = () => {
+    const steps = [2, 3, 4, 6];
+    const next = steps[(steps.indexOf(goalHours) + 1) % steps.length];
+    setGoalHours(next);
+    try {
+      localStorage.setItem("companion.goalHours", String(next));
+    } catch {
+      /* ignore */
+    }
+  };
+
   return (
     <div className="dw-focus">
       <div className="dw-focus-left">
         <div className="dw-focus-head">
-          <div className="dw-score-ring" title={day ? `${ringVal}% of ${DEFAULT_GOAL_HOURS}h goal` : `Weekly Focus Score ${ringVal}/100`}>
+          <div className="dw-score-ring" title={sprint ? `${sprint.kind === "focus" ? "Focus sprint" : "Break"} active` : `${goalPct}% of ${goalHours}h daily goal`}>
             <svg viewBox="0 0 46 46" width="46" height="46" aria-hidden="true">
               <circle cx="23" cy="23" r="19" className="dw-ring-track" />
               <circle
                 cx="23"
                 cy="23"
                 r="19"
-                className="dw-ring-fill dw-ring-fill--cyan"
+                className={`dw-ring-fill ${sprint?.kind === "break" ? "dw-ring-fill--amber" : "dw-ring-fill--cyan"}`}
                 strokeDasharray={c}
-                strokeDashoffset={c * (1 - ringVal / 100)}
+                strokeDashoffset={c * (1 - ringFrac)}
               />
             </svg>
-            <span className="dw-score-num">{day ? `${ringVal}%` : ringVal}</span>
+            <span className="dw-score-num">{sprint ? Math.ceil(leftSec / 60) : `${goalPct}%`}</span>
           </div>
           <div className="dw-focus-kpi">
-            <span className="dw-label">{day ? dayLabel(day.date) : "This Week"}</span>
+            <span className="dw-label">
+              {sprint ? (sprint.kind === "focus" ? "Focus Sprint" : "Break Time") : day ? dayLabel(day.date) : "Today's Goal"}
+            </span>
             <span className="dw-focus-big">
-              {formatSpan(day ? day.focusMs : review.totalMs)}
-              {!day && review.changePct !== null && (
-                <small className={review.changePct >= 0 ? "dw-up" : "dw-down"}>
-                  {review.changePct >= 0 ? "▲" : "▼"}
-                  {Math.abs(review.changePct)}%
-                </small>
+              {sprint ? fmtSec(leftSec) : formatSpan(focusMs)}
+              {!sprint && (
+                <button className="dw-goal-chip" title="Click to change daily goal" onClick={cycleGoal}>
+                  /{goalHours}h
+                </button>
               )}
             </span>
           </div>
         </div>
-        <div className="dw-focus-pills">
-          {day ? (
-            <>
-              <span>{day.firstActive !== null ? `${formatMinuteOfDay(day.firstActive)}–${formatMinuteOfDay(day.lastActive)}` : "No activity"}</span>
-              <span>{day.agentTasks} AI · {day.breaks} brk</span>
-            </>
-          ) : (
-            <>
-              <span>🔥 {review.currentStreak}d</span>
-              {peakText && <span>{peakText}</span>}
-              <span>{review.agentTasks} AI</span>
-            </>
-          )}
+        <div className="dw-focus-meta">
+          {sprint
+            ? `${sprint.kind === "focus" ? "Stay locked in" : "Rest your eyes"} · click to stop`
+            : day
+              ? `${day.firstActive !== null ? `${formatMinuteOfDay(day.firstActive)}–${formatMinuteOfDay(day.lastActive)}` : "No activity"} · ${day.agentTasks} AI`
+              : remMs > 0
+                ? `${formatSpan(remMs)} left · 🔥 ${review.currentStreak}d · Wk ${formatSpan(review.totalMs)}`
+                : `Goal hit! ✓ · 🔥 ${review.currentStreak}d · Wk ${formatSpan(review.totalMs)}`}
         </div>
-        <div className="dw-focus-apps">
-          {(day ? day.apps : review.topApps).slice(0, 2).map(([app, ms]) => (
-            <span key={app} className="dw-focus-app">
-              <b>{app}</b> {formatSpan(ms)}
-            </span>
-          ))}
+        <div className="dw-focus-actions">
+          <button
+            className={`dw-act ${sprint?.kind === "focus" ? "dw-act--on" : ""}`}
+            onClick={() => toggleSprint("focus", 25)}
+          >
+            {sprint?.kind === "focus" ? "■ Stop" : "▶ 25m Focus"}
+          </button>
+          <button
+            className={`dw-act ${sprint?.kind === "break" ? "dw-act--amber" : ""}`}
+            onClick={() => toggleSprint("break", 5)}
+          >
+            {sprint?.kind === "break" ? "■ End" : "☕ 5m"}
+          </button>
         </div>
       </div>
+
       <div className="dw-focus-right">
         <div className="dw-focus-toggle">
           <button className={mode === "week" ? "on" : ""} onClick={() => setMode("week")}>7d</button>
+          <button className={mode === "apps" ? "on" : ""} onClick={() => setMode("apps")}>Apps</button>
           <button className={mode === "rhythm" ? "on" : ""} onClick={() => setMode("rhythm")}>24h</button>
         </div>
         {mode === "week" ? (
@@ -384,6 +437,20 @@ function FocusWeek() {
                 </button>
               );
             })}
+          </div>
+        ) : mode === "apps" ? (
+          <div className="dw-focus-applist">
+            {activeApps.map(([app, ms]) => (
+              <div key={app} className="dw-fapp">
+                <div className="dw-fapp-top">
+                  <b>{app}</b>
+                  <span>{formatSpan(ms)}</span>
+                </div>
+                <div className="dw-fapp-track">
+                  <i style={{ width: `${Math.max(6, Math.round((ms / topAppMs) * 100))}%` }} />
+                </div>
+              </div>
+            ))}
           </div>
         ) : (
           <div className="dw-focus-rhythm">

@@ -501,7 +501,7 @@
 
 /* The week in review: seven bars, scaled (compositor-only), then a few lines. */
 .companion-week {
-  gap: 5px;
+  gap: 8px;
 }
 
 .companion-chart {
@@ -690,15 +690,72 @@
 }
 .cw-goal-btn:hover,
 .cw-pill-btn:hover { background: rgba(255, 255, 255, 0.2); }
-.cw-chart {
+.cw-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.cw-summary-left {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-1);
+  min-width: 0;
+}
+.cw-summary-left span { font-size: 10.5px; font-weight: 650; }
+.cw-summary-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  flex: none;
+}
+.cw-muted { color: var(--text-3); }
+.cw-chart-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: none;
+}
+.cw-bars-wrap {
   position: relative;
-  height: 52px;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  height: 58px;
+}
+.cw-day-col {
+  display: flex;
+  justify-content: center;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  outline: none;
+}
+.cw-day-col--sel .companion-chart-bar {
+  box-shadow: 0 0 0 1.5px #6fd6ff;
+}
+.cw-days-labels {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  text-align: center;
+}
+.cw-lbl--sel { color: #6fd6ff; }
+.cw-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
 }
 .cw-goal-line {
   position: absolute;
   left: 0;
   right: 0;
-  border-top: 1px dashed rgba(255, 255, 255, 0.22);
+  border-top: 1px dashed rgba(255, 255, 255, 0.2);
   pointer-events: none;
   z-index: 2;
 }

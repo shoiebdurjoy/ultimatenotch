@@ -549,107 +549,96 @@ function WeekPane({ learned, name }: { learned: Learned; name: string }) {
             </button>
           ))}
         </div>
-        <button className="cw-nav-btn" title="Copy Markdown report" onClick={stop(copyReport)}>
-          {copied ? "✓" : "⎘"}
-        </button>
-      </div>
-      <div className="cw-nav-row">
         <div className="cw-nav">
-          <button className="cw-nav-btn" title="Previous week" disabled={weekOffset >= 7} onClick={stop(() => { setWeekOffset((w) => Math.min(7, w + 1)); setSelectedDate(null); })}>
+          <button className="cw-nav-btn" title={`Previous week (${rangeLabel})`} disabled={weekOffset >= 7} onClick={stop(() => { setWeekOffset((w) => Math.min(7, w + 1)); setSelectedDate(null); })}>
             ‹
           </button>
-          <span className="cw-range">{rangeLabel}</span>
-          <button className="cw-nav-btn" title="Next week" disabled={weekOffset === 0} onClick={stop(() => { setWeekOffset((w) => Math.max(0, w - 1)); setSelectedDate(null); })}>
+          <button className="cw-nav-btn" title={`Next week (${rangeLabel})`} disabled={weekOffset === 0} onClick={stop(() => { setWeekOffset((w) => Math.max(0, w - 1)); setSelectedDate(null); })}>
             ›
           </button>
-        </div>
-        <div className="cw-nav-meta">
-          {review.currentStreak > 0 && <span className="cw-streak">🔥 {review.currentStreak}d</span>}
-          <button className="cw-goal-btn" title="Click to change daily focus goal" onClick={stop(cycleGoal)}>
-            Goal {goalHours}h
+          <button className="cw-nav-btn" title="Copy Markdown report" onClick={stop(copyReport)}>
+            {copied ? "✓" : "⎘"}
           </button>
         </div>
       </div>
 
       {sub === "overview" && (
         <>
-          <div className="cw-hero">
-            <span className="cw-score" title={selectedDay ? `${dayGoalPct}% of ${goalHours}h daily goal` : `Weekly Focus Score (${review.focusScore}/100)`}>
-              <b>{selectedDay ? `${Math.min(100, dayGoalPct)}%` : review.focusScore}</b>
-              {!selectedDay && <small>/100</small>}
-            </span>
-            <div className="cw-hero-main">
-              <div className="cw-hero-top">
-                <strong>{selectedDay ? formatSpan(selectedDay.focusMs) : formatSpan(review.totalMs)}</strong>
-                {!selectedDay && review.changePct !== null && (
-                  <span className={review.changePct >= 0 ? "companion-up" : "companion-down"}>
-                    {review.changePct >= 0 ? "▲" : "▼"} {Math.abs(review.changePct)}%
-                  </span>
-                )}
-                {selectedDay && (
-                  <button className="cw-pill-btn" onClick={stop(() => setSelectedDate(null))}>
-                    {shortDate(selectedDay.date)} ×
-                  </button>
-                )}
-              </div>
-              <div className="cw-hero-sub">
-                <span>
-                  {selectedDay
-                    ? `${formatMinuteOfDay(selectedDay.firstActive)}–${formatMinuteOfDay(selectedDay.lastActive)}`
-                    : `${t.perDay(formatSpan(review.avgMs))} · ${daysHitGoal}/${review.activeDays}d hit goal`}
+          <div className="cw-summary">
+            <div className="cw-summary-left">
+              <strong>{selectedDay ? formatSpan(selectedDay.focusMs) : formatSpan(review.totalMs)}</strong>
+              {!selectedDay && review.changePct !== null && (
+                <span className={review.changePct >= 0 ? "companion-up" : "companion-down"}>
+                  {review.changePct >= 0 ? "▲" : "▼"} {Math.abs(review.changePct)}%
                 </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="companion-chart cw-chart" role="img" aria-label={t.chart(formatSpan(review.totalMs))}>
-            <span className="cw-goal-line" style={{ bottom: `calc(${goalPct}% + 13px)` }} aria-hidden="true" />
-            {review.days.map((d) => {
-              const sel = selectedDate === d.date;
-              const best = review.best?.date === d.date;
-              const focusFrac = Math.min(1, d.focusMs / chartMax);
-              const distFrac = Math.min(1 - focusFrac, d.distractingMs / chartMax);
-              return (
-                <button
-                  key={d.date}
-                  className={`companion-chart-day cw-day-btn ${sel ? "cw-day-btn--sel" : ""}`}
-                  title={`${shortDate(d.date)} · ${formatSpan(d.focusMs)} focus${d.distractingMs ? ` · ${formatSpan(d.distractingMs)} drift` : ""}`}
-                  onClick={stop(() => setSelectedDate((cur) => (cur === d.date ? null : d.date)))}
-                >
-                  <span className="companion-chart-bar">
-                    {distFrac > 0 && (
-                      <span
-                        className="cw-chart-drift"
-                        style={{ height: `${distFrac * 100}%`, bottom: `${focusFrac * 100}%` }}
-                      />
-                    )}
-                    <span
-                      className={`companion-chart-fill ${best ? "companion-chart-fill--best" : ""}`}
-                      style={{ transform: `scaleY(${focusFrac})` }}
-                    />
-                  </span>
-                  <span className="companion-chart-label">{weekday(d.date)}</span>
+              )}
+              {!selectedDay && weekOffset > 0 && <span className="cw-muted">{rangeLabel}</span>}
+              {selectedDay && (
+                <button className="cw-pill-btn" onClick={stop(() => setSelectedDate(null))}>
+                  {shortDate(selectedDay.date)} ×
                 </button>
-              );
-            })}
+              )}
+            </div>
+            <div className="cw-summary-right">
+              {review.currentStreak > 0 && <span className="cw-streak">🔥 {review.currentStreak}d</span>}
+              <button className="cw-goal-btn" title="Click to change daily focus goal" onClick={stop(cycleGoal)}>
+                Goal {goalHours}h
+              </button>
+            </div>
           </div>
 
-          <div className="cw-grid">
+          <div className="cw-chart-box" role="img" aria-label={t.chart(formatSpan(review.totalMs))}>
+            <div className="cw-bars-wrap">
+              <span className="cw-goal-line" style={{ bottom: `${goalPct}%` }} aria-hidden="true" />
+              {review.days.map((d) => {
+                const sel = selectedDate === d.date;
+                const best = review.best?.date === d.date;
+                const focusFrac = Math.min(1, d.focusMs / chartMax);
+                const distFrac = Math.min(1 - focusFrac, d.distractingMs / chartMax);
+                return (
+                  <button
+                    key={d.date}
+                    className={`cw-day-col ${sel ? "cw-day-col--sel" : ""}`}
+                    title={`${shortDate(d.date)} · ${formatSpan(d.focusMs)} focus${d.distractingMs ? ` · ${formatSpan(d.distractingMs)} drift` : ""}`}
+                    onClick={stop(() => setSelectedDate((cur) => (cur === d.date ? null : d.date)))}
+                  >
+                    <span className="companion-chart-bar">
+                      {distFrac > 0 && (
+                        <span
+                          className="cw-chart-drift"
+                          style={{ height: `${distFrac * 100}%`, bottom: `${focusFrac * 100}%` }}
+                        />
+                      )}
+                      <span
+                        className={`companion-chart-fill ${best ? "companion-chart-fill--best" : ""}`}
+                        style={{ transform: `scaleY(${focusFrac})` }}
+                      />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="cw-days-labels">
+              {review.days.map((d) => (
+                <span key={d.date} className={`companion-chart-label ${selectedDate === d.date ? "cw-lbl--sel" : ""}`}>
+                  {weekday(d.date)}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="cw-strip">
             <div className="cw-stat">
-              <span>{selectedDay ? "Top app" : "Peak window"}</span>
-              <b>{selectedDay ? (selectedDay.apps[0] ? `${selectedDay.apps[0][0]} · ${formatSpan(selectedDay.apps[0][1])}` : "–") : peakRange}</b>
+              <span>{selectedDay ? "Top app" : "Peak"}</span>
+              <b>{selectedDay ? (selectedDay.apps[0]?.[0] ?? "–") : peakRange}</b>
             </div>
             <div className="cw-stat">
-              <span>AI tasks</span>
-              <b>{selectedDay ? `${selectedDay.agentTasks} tasks` : `${review.agentTasks} tasks`}</b>
+              <span>{selectedDay ? "Goal" : "AI tasks"}</span>
+              <b>{selectedDay ? `${dayGoalPct}%` : review.agentTasks}</b>
             </div>
             <div className="cw-stat">
-              <span>Sessions · Breaks</span>
-              <b>{selectedDay ? `${selectedDay.sessions} · ${selectedDay.breaks}` : `${review.sessions} · ${review.breaks}`}</b>
-            </div>
-            <div className="cw-stat">
-              <span>{selectedDay ? "Goal progress" : "Late nights"}</span>
-              <b>{selectedDay ? `${dayGoalPct}% of ${goalHours}h` : `${review.lateNights}d${review.lateMs > 0 ? ` (${formatSpan(review.lateMs)})` : ""}`}</b>
+              <span>{selectedDay ? "AI · Brk" : "Avg / day"}</span>
+              <b>{selectedDay ? `${selectedDay.agentTasks} · ${selectedDay.breaks}` : formatSpan(review.avgMs)}</b>
             </div>
           </div>
         </>

@@ -373,6 +373,68 @@ body,
 }
 .dw-score-ring svg { transform: rotate(-90deg); }
 .dw-ring-fill--cyan { stroke: #6fd6ff; }
+.dw-ring-fill--amber { stroke: #ffb547; }
+.dw-goal-chip {
+  border: 0;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.85);
+  font: 700 10.5px inherit;
+  cursor: pointer;
+}
+.dw-goal-chip:hover { background: rgba(255, 255, 255, 0.25); }
+.dw-focus-meta {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dw-focus-actions {
+  display: flex;
+  gap: 6px;
+}
+.dw-act {
+  border: 0;
+  padding: 5px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: 650 11px inherit;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+.dw-act:hover { background: rgba(255, 255, 255, 0.24); }
+.dw-act--on { background: #0a84ff; }
+.dw-act--amber { background: #ff9f0a; color: #000; }
+.dw-focus-applist {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  flex: 1;
+}
+.dw-fapp { display: flex; flex-direction: column; gap: 3px; }
+.dw-fapp-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.8);
+}
+.dw-fapp-top b { color: #fff; font-weight: 650; }
+.dw-fapp-track {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.dw-fapp-track i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #0a84ff, #6fd6ff);
+}
 .dw-score-num {
   position: absolute;
   inset: 0;
