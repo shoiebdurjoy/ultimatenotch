@@ -577,6 +577,18 @@
   justify-content: space-between;
   gap: 6px;
 }
+.cw-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.cw-nav-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+}
 .cw-subtabs {
   display: flex;
   gap: 2px;

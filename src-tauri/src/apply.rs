@@ -71,7 +71,10 @@ pub fn changed(app: &AppHandle, previous: &Settings, now: &Settings) {
     }
     if previous.widgets.desk != now.widgets.desk || previous.widgets.desk_hidden != now.widgets.desk_hidden || previous.widgets.dock != now.widgets.dock {
         crate::tray::refresh(app);
-        crate::desk::sync(app);
+        // Never build WebView2 windows synchronously inside `settings_set` on the UI thread
+        // (causes a Tauri2/WebView2 deadlock on Windows). Spawn onto a worker thread instead.
+        let handle = app.clone();
+        std::thread::spawn(move || crate::desk::sync(&handle));
     }
     if previous.shelf.keep != now.shelf.keep {
         shelf::persist(app);

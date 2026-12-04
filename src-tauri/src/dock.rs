@@ -22,8 +22,14 @@ const BOTTOM: f64 = 0.0;
 static HID_TASKBAR: AtomicBool = AtomicBool::new(false);
 
 /// Turns the Dock on or off, and the taskbar's auto-hide with it.
+/// Async on purpose: on Windows, building a WebView2 window from a synchronous
+/// command deadlocks the WebView2 UI thread.
 #[tauri::command]
-pub fn dock_set(app: AppHandle, on: bool, hide_taskbar: bool) -> Result<(), String> {
+pub async fn dock_set(app: AppHandle, on: bool, hide_taskbar: bool) -> Result<(), String> {
+    apply_dock(app, on, hide_taskbar)
+}
+
+pub fn apply_dock(app: AppHandle, on: bool, hide_taskbar: bool) -> Result<(), String> {
     if !on {
         // Hidden, not destroyed: turned on again, it comes straight back.
         if let Some(w) = app.get_webview_window(LABEL) {
@@ -105,9 +111,12 @@ pub fn toggle(app: &tauri::AppHandle) {
         log::warn!("could not switch the dock: {e}");
         return;
     }
-    if let Err(e) = dock_set(app.clone(), on, w.hide_taskbar) {
-        log::warn!("could not switch the dock: {e}");
-    }
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = apply_dock(handle, on, w.hide_taskbar) {
+            log::warn!("could not switch the dock: {e}");
+        }
+    });
 }
 
 /// The programs running now (file names), to find apps running in the
@@ -175,7 +184,7 @@ fn watch_taskbar() {
 pub fn restore(app: &AppHandle) {
     let w = crate::settings::get().widgets;
     if w.dock
-        && let Err(e) = dock_set(app.clone(), true, w.hide_taskbar)
+        && let Err(e) = apply_dock(app.clone(), true, w.hide_taskbar)
     {
         log::warn!("could not show the dock: {e}");
     }

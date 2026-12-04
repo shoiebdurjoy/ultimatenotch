@@ -469,6 +469,7 @@ body,
   background: none;
   color: inherit;
   cursor: pointer;
+  outline: none;
 }
 .dw-fbar-track {
   position: relative;

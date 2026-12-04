@@ -530,6 +530,9 @@ function WeekPane({ learned, name }: { learned: Learned; name: string }) {
         ? `${hourFmt(learned.peakStart)}–${hourFmt((learned.peakStart + 2) % 24)}`
         : "Learning…";
 
+  const daysHitGoal = review.days.filter((d) => d.focusMs >= goalMs).length;
+  const dayGoalPct = selectedDay ? Math.min(999, Math.round((selectedDay.focusMs / Math.max(1, goalMs)) * 100)) : Math.round((daysHitGoal / Math.max(1, review.activeDays)) * 100);
+
   return (
     <div className="companion-list companion-week">
       <div className="cw-bar">
@@ -546,6 +549,11 @@ function WeekPane({ learned, name }: { learned: Learned; name: string }) {
             </button>
           ))}
         </div>
+        <button className="cw-nav-btn" title="Copy Markdown report" onClick={stop(copyReport)}>
+          {copied ? "✓" : "⎘"}
+        </button>
+      </div>
+      <div className="cw-nav-row">
         <div className="cw-nav">
           <button className="cw-nav-btn" title="Previous week" disabled={weekOffset >= 7} onClick={stop(() => { setWeekOffset((w) => Math.min(7, w + 1)); setSelectedDate(null); })}>
             ‹
@@ -554,8 +562,11 @@ function WeekPane({ learned, name }: { learned: Learned; name: string }) {
           <button className="cw-nav-btn" title="Next week" disabled={weekOffset === 0} onClick={stop(() => { setWeekOffset((w) => Math.max(0, w - 1)); setSelectedDate(null); })}>
             ›
           </button>
-          <button className="cw-nav-btn" title="Copy Markdown report" onClick={stop(copyReport)}>
-            {copied ? "✓" : "⎘"}
+        </div>
+        <div className="cw-nav-meta">
+          {review.currentStreak > 0 && <span className="cw-streak">🔥 {review.currentStreak}d</span>}
+          <button className="cw-goal-btn" title="Click to change daily focus goal" onClick={stop(cycleGoal)}>
+            Goal {goalHours}h
           </button>
         </div>
       </div>
@@ -563,9 +574,9 @@ function WeekPane({ learned, name }: { learned: Learned; name: string }) {
       {sub === "overview" && (
         <>
           <div className="cw-hero">
-            <span className="cw-score" title="Weekly Focus Score (deep work, goal consistency, breaks, sleep)">
-              <b>{review.focusScore}</b>
-              <small>/100</small>
+            <span className="cw-score" title={selectedDay ? `${dayGoalPct}% of ${goalHours}h daily goal` : `Weekly Focus Score (${review.focusScore}/100)`}>
+              <b>{selectedDay ? `${Math.min(100, dayGoalPct)}%` : review.focusScore}</b>
+              {!selectedDay && <small>/100</small>}
             </span>
             <div className="cw-hero-main">
               <div className="cw-hero-top">
@@ -582,11 +593,11 @@ function WeekPane({ learned, name }: { learned: Learned; name: string }) {
                 )}
               </div>
               <div className="cw-hero-sub">
-                {review.currentStreak > 0 && <span className="cw-streak">🔥 {review.currentStreak}d</span>}
-                <button className="cw-goal-btn" title="Click to change daily focus goal" onClick={stop(cycleGoal)}>
-                  Goal {goalHours}h
-                </button>
-                <span>{selectedDay ? `${formatMinuteOfDay(selectedDay.firstActive)}–${formatMinuteOfDay(selectedDay.lastActive)}` : t.perDay(formatSpan(review.avgMs))}</span>
+                <span>
+                  {selectedDay
+                    ? `${formatMinuteOfDay(selectedDay.firstActive)}–${formatMinuteOfDay(selectedDay.lastActive)}`
+                    : `${t.perDay(formatSpan(review.avgMs))} · ${daysHitGoal}/${review.activeDays}d hit goal`}
+                </span>
               </div>
             </div>
           </div>
@@ -625,20 +636,20 @@ function WeekPane({ learned, name }: { learned: Learned; name: string }) {
 
           <div className="cw-grid">
             <div className="cw-stat">
-              <span>Deep work</span>
-              <b>{selectedDay ? (selectedDay.focusMs + selectedDay.distractingMs > 0 ? `${Math.round((selectedDay.focusMs / (selectedDay.focusMs + selectedDay.distractingMs)) * 100)}%` : "–") : `${review.deepWorkPct}%`}</b>
+              <span>{selectedDay ? "Top app" : "Peak window"}</span>
+              <b>{selectedDay ? (selectedDay.apps[0] ? `${selectedDay.apps[0][0]} · ${formatSpan(selectedDay.apps[0][1])}` : "–") : peakRange}</b>
             </div>
             <div className="cw-stat">
               <span>AI tasks</span>
-              <b>{selectedDay ? selectedDay.agentTasks : review.agentTasks}</b>
+              <b>{selectedDay ? `${selectedDay.agentTasks} tasks` : `${review.agentTasks} tasks`}</b>
             </div>
             <div className="cw-stat">
               <span>Sessions · Breaks</span>
               <b>{selectedDay ? `${selectedDay.sessions} · ${selectedDay.breaks}` : `${review.sessions} · ${review.breaks}`}</b>
             </div>
             <div className="cw-stat">
-              <span>Late nights</span>
-              <b>{selectedDay ? (selectedDay.lateMs > 0 ? formatSpan(selectedDay.lateMs) : "0") : `${review.lateNights}d`}</b>
+              <span>{selectedDay ? "Goal progress" : "Late nights"}</span>
+              <b>{selectedDay ? `${dayGoalPct}% of ${goalHours}h` : `${review.lateNights}d${review.lateMs > 0 ? ` (${formatSpan(review.lateMs)})` : ""}`}</b>
             </div>
           </div>
         </>

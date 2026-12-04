@@ -16,7 +16,7 @@ import { getCalendarEvents, onCalendarEvents, type CalendarEvent } from "../ipc/
 import { getMedia, onMedia, playPause, next, previous, type MediaState } from "../ipc/media";
 import { getHistory, type CompanionDay } from "../ipc/companion";
 import { formatSpan } from "../modules/companion/format";
-import { weekReview } from "../modules/companion/week";
+import { dateKey, DEFAULT_GOAL_HOURS, formatMinuteOfDay, weekReview } from "../modules/companion/week";
 import { loadTodos, saveTodos, type Todo } from "../modules/widgets/todos";
 import { zoneTime } from "../modules/widgets/WidgetsView";
 import "./desk.css";
@@ -289,18 +289,29 @@ function FocusWeek() {
       .then(setHistory)
       .catch(() => {});
   }, 60_000);
-  const review = weekReview(history);
+  const goalMs = DEFAULT_GOAL_HOURS * 3_600_000;
+  const review = weekReview(history, new Date(), 0, goalMs);
+  const todayKey = dateKey(new Date());
   const day = selected ? review.days.find((d) => d.date === selected) ?? null : null;
-  const maxMs = Math.max(...review.days.map((d) => d.focusMs), 3_600_000);
-  const maxHr = Math.max(...review.hours, 1);
+  const maxMs = Math.max(...review.days.map((d) => d.focusMs), goalMs);
+  const activeHours = day ? day.hours : review.hours;
+  const maxHr = Math.max(...activeHours, 1);
   const weekday = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: "narrow" });
+  const dayLabel = (date: string) =>
+    date === todayKey ? "Today" : new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
   const c = 2 * Math.PI * 19;
-  const score = Math.max(0, Math.min(100, review.focusScore));
+  const ringVal = day
+    ? Math.min(100, Math.round((day.focusMs / goalMs) * 100))
+    : Math.max(0, Math.min(100, review.focusScore));
+  const peakText =
+    review.peakHour !== null
+      ? `Peak ${String(review.peakHour).padStart(2, "0")}:00`
+      : null;
   return (
     <div className="dw-focus">
       <div className="dw-focus-left">
         <div className="dw-focus-head">
-          <div className="dw-score-ring">
+          <div className="dw-score-ring" title={day ? `${ringVal}% of ${DEFAULT_GOAL_HOURS}h goal` : `Weekly Focus Score ${ringVal}/100`}>
             <svg viewBox="0 0 46 46" width="46" height="46" aria-hidden="true">
               <circle cx="23" cy="23" r="19" className="dw-ring-track" />
               <circle
@@ -309,13 +320,13 @@ function FocusWeek() {
                 r="19"
                 className="dw-ring-fill dw-ring-fill--cyan"
                 strokeDasharray={c}
-                strokeDashoffset={c * (1 - score / 100)}
+                strokeDashoffset={c * (1 - ringVal / 100)}
               />
             </svg>
-            <span className="dw-score-num">{score}</span>
+            <span className="dw-score-num">{day ? `${ringVal}%` : ringVal}</span>
           </div>
           <div className="dw-focus-kpi">
-            <span className="dw-label">{day ? day.date.slice(5) : "Focus Week"}</span>
+            <span className="dw-label">{day ? dayLabel(day.date) : "This Week"}</span>
             <span className="dw-focus-big">
               {formatSpan(day ? day.focusMs : review.totalMs)}
               {!day && review.changePct !== null && (
@@ -328,9 +339,18 @@ function FocusWeek() {
           </div>
         </div>
         <div className="dw-focus-pills">
-          <span>🔥 {review.currentStreak}d</span>
-          <span>{review.deepWorkPct}% deep</span>
-          <span>{day ? day.agentTasks : review.agentTasks} AI</span>
+          {day ? (
+            <>
+              <span>{day.firstActive !== null ? `${formatMinuteOfDay(day.firstActive)}–${formatMinuteOfDay(day.lastActive)}` : "No activity"}</span>
+              <span>{day.agentTasks} AI · {day.breaks} brk</span>
+            </>
+          ) : (
+            <>
+              <span>🔥 {review.currentStreak}d</span>
+              {peakText && <span>{peakText}</span>}
+              <span>{review.agentTasks} AI</span>
+            </>
+          )}
         </div>
         <div className="dw-focus-apps">
           {(day ? day.apps : review.topApps).slice(0, 2).map(([app, ms]) => (
@@ -354,7 +374,7 @@ function FocusWeek() {
                 <button
                   key={d.date}
                   className={`dw-fbar ${sel ? "dw-fbar--sel" : ""}`}
-                  title={`${d.date} · ${formatSpan(d.focusMs)}`}
+                  title={`${dayLabel(d.date)} · ${formatSpan(d.focusMs)}`}
                   onClick={() => setSelected((cur) => (cur === d.date ? null : d.date))}
                 >
                   <span className="dw-fbar-track">
@@ -367,7 +387,7 @@ function FocusWeek() {
           </div>
         ) : (
           <div className="dw-focus-rhythm">
-            {review.hours.map((m, h) => (
+            {activeHours.map((m, h) => (
               <span key={h} className="dw-fhr" title={`${String(h).padStart(2, "0")}:00 · ${m}m`}>
                 <i style={{ height: `${Math.round((m / maxHr) * 100)}%` }} />
               </span>
