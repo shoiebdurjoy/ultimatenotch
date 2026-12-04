@@ -531,7 +531,7 @@ export function useCompanion(opts: {
     idleSize,
     notice: notice && <CompanionNotice notice={notice} pet={settings.pet} reduced={reduced} />,
     noticeSize: noticeSize(notice),
-    card: <CompanionCard mood={petMood} reduced={reduced} usage={usage} learned={learned} persona={persona()} />,
+    card: <CompanionCard mood={petMood} reduced={reduced} learned={learned} persona={persona()} />,
     tools: <ToolsPanel />,
   };
 }

@@ -373,7 +373,6 @@ body,
 }
 .dw-score-ring svg { transform: rotate(-90deg); }
 .dw-ring-fill--cyan { stroke: #6fd6ff; }
-.dw-ring-fill--amber { stroke: #ffb547; }
 .dw-goal-chip {
   border: 0;
   padding: 1px 5px;
@@ -391,23 +390,11 @@ body,
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.dw-focus-actions {
+.dw-focus-miniapps {
   display: flex;
+  flex-direction: column;
   gap: 6px;
 }
-.dw-act {
-  border: 0;
-  padding: 5px 9px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
-  font: 650 11px inherit;
-  cursor: pointer;
-  transition: background 140ms ease;
-}
-.dw-act:hover { background: rgba(255, 255, 255, 0.24); }
-.dw-act--on { background: #0a84ff; }
-.dw-act--amber { background: #ff9f0a; color: #000; }
 .dw-focus-applist {
   display: flex;
   flex-direction: column;

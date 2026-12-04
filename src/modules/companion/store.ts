@@ -7,7 +7,7 @@ import { useSyncExternalStore } from "react";
 import { getAwake, getCompanionStatus, getReminders, onAwake, type AwakeState, type CompanionStatus, type Reminder } from "../../ipc/companion";
 import { getActivity, onActivity, type Activity } from "../../ipc/tools";
 
-export type CardPane = "note" | "reminders" | "usage" | "week";
+export type CardPane = "note" | "reminders" | "week";
 
 export interface CompanionRuntime {
   /** The pane the card shows (a weekly review opens it on "week"). */

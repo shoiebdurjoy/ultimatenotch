@@ -1,15 +1,14 @@
 /**
- * The Widgets tab: world clocks, the weather, a to-do list and the PC's
- * load. Everything here updates only while the tab shows: clocks on the
+ * The Widgets tab: world clocks, the weather, and the PC's load.
+ * Everything here updates only while the tab shows: clocks on the
  * minute, the load every two seconds, the weather every half hour.
  */
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { useSettings } from "../../settings/store";
 import { localeOf, useLang, useT } from "../../i18n";
 import { getWidgetStats, weatherAt, weatherGlyph, type Weather } from "../../ipc/widgets";
 import type { GameStats } from "../../ipc/game";
-import { loadTodos, saveTodos, type Todo } from "./todos";
 import "./widgets.css";
 
 const spring = { type: "spring", stiffness: 520, damping: 38 } as const;
@@ -132,58 +131,7 @@ function Stats() {
   );
 }
 
-function Todos() {
-  const t = useT().widgets;
-  const [todos, setTodos] = useState<Todo[]>(loadTodos);
-  const [text, setText] = useState("");
-  const update = (next: Todo[]) => {
-    setTodos(next);
-    saveTodos(next);
-  };
-  return (
-    <div className="wg-card wg-todos">
-      <input
-        className="wg-input"
-        value={text}
-        placeholder={t.todoPlaceholder}
-        onClick={(e) => e.stopPropagation()}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && text.trim()) {
-            update([{ id: Date.now(), text: text.trim().slice(0, 120), done: false }, ...todos].slice(0, 30));
-            setText("");
-          }
-        }}
-      />
-      <div className="wg-todo-list">
-        <AnimatePresence initial={false}>
-          {todos.map((todo) => (
-            <motion.button
-              key={todo.id}
-              layout
-              className={`wg-todo ${todo.done ? "wg-todo--done" : ""}`}
-              initial={{ opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, x: 16 }}
-              transition={spring}
-              title={todo.done ? t.todoRemove : t.todoDone}
-              onClick={(e) => {
-                e.stopPropagation();
-                // First click ticks it; a second click on a done one removes it.
-                update(todo.done ? todos.filter((x) => x.id !== todo.id) : todos.map((x) => (x.id === todo.id ? { ...x, done: true } : x)));
-              }}
-            >
-              <span className="wg-check" aria-hidden="true" />
-              <span className="wg-todo-text">{todo.text}</span>
-            </motion.button>
-          ))}
-        </AnimatePresence>
-      </div>
-    </div>
-  );
-}
-
-/** The Widgets tab. */
+/** The Widgets tab: Clocks + Weather on left, live PC Load on right. */
 export function WidgetsView() {
   const zones = useSettings().widgets.clocks;
   return (
@@ -191,11 +139,10 @@ export function WidgetsView() {
       <div className="wg-col wg-left">
         <Clocks zones={zones} />
         <WeatherCard />
-        <Stats />
       </div>
-      <Todos />
+      <Stats />
     </div>
   );
 }
 
-export const WIDGETS_SIZE: [number, number, number] = [520, 236, 28];
+export const WIDGETS_SIZE: [number, number, number] = [460, 178, 28];

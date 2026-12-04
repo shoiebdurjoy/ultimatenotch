@@ -79,7 +79,8 @@
 .wg-stats {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  justify-content: center;
+  gap: 12px;
 }
 
 .wg-bar {
