@@ -350,6 +350,10 @@ pub fn app_windows() -> Vec<AppWindow> {
     Vec::new()
 }
 
+pub fn dock_overlapped() -> bool {
+    false
+}
+
 pub fn focus_or_minimize(_id: isize) -> Result<(), String> {
     Err("not supported".into())
 }

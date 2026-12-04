@@ -29,8 +29,8 @@ const BASE = 40;
 const PEAK = 65;
 /** The largest icon size, for the room the region opens above the pill. */
 const SIZES_MAX = 50;
-/** Auto-hide waits this long after the Dock was last used. */
-const IDLE_HIDE_MS = 60_000;
+/** Grace pause before an auto-hiding or dodging Dock slides back down after the pointer leaves. */
+const IDLE_HIDE_MS = 400;
 /** The window's width the Dock may fill (its window is 1200 px wide). */
 const ROOM = 1160;
 /** Width the Dock takes besides its icons: Start, tray, clock, Show Desktop, dividers. */
@@ -138,13 +138,75 @@ export function markOpened(seen: Seen, before: string[], now: string[], at: numb
   );
 }
 
+/** Learned app usage (frecency): score decays with a 7-day half-life so frequently used apps rise automatically. */
+export type Usage = Record<string, { score: number; at: number }>;
+const USAGE_KEY = "dock.usage";
+const HALF_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
+
+function loadUsage(): Usage {
+  try {
+    const raw = JSON.parse(localStorage.getItem(USAGE_KEY) ?? "{}");
+    return raw && typeof raw === "object" ? (raw as Usage) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function frecencyScore(entry: { score: number; at: number } | undefined, now: number): number {
+  if (!entry || entry.score <= 0) return 0;
+  const age = Math.max(0, now - entry.at);
+  return entry.score * Math.pow(0.5, age / HALF_LIFE_MS);
+}
+
+/** Records one interaction with `exe`, decaying its previous score to `now`. */
+export function recordUse(usage: Usage, exe: string, at: number, weight = 1): Usage {
+  const key = exe.trim().toLowerCase();
+  if (!key) return usage;
+  const prev = frecencyScore(usage[key], at);
+  const next: Usage = { ...usage, [key]: { score: prev + weight, at } };
+  return Object.fromEntries(
+    Object.entries(next)
+      .sort((a, b) => frecencyScore(b[1], at) - frecencyScore(a[1], at))
+      .slice(0, 40),
+  );
+}
+
 /**
- * The 3 apps opened last that are not pinned, latest first, open or not:
- * those opened from the launcher, then those seen opening.
+ * The 3 smart unpinned apps to show: when `usage` is provided, ranks by learned
+ * frecency (how often + how recently you use each app); otherwise falls back to
+ * most recently opened.
  */
-export function recentApps(apps: LauncherApp[], launched: LauncherApp[], seen: Seen, pins: LauncherApp[]): LauncherApp[] {
+export function recentApps(
+  apps: LauncherApp[],
+  launched: LauncherApp[],
+  seen: Seen,
+  pins: LauncherApp[],
+  usage?: Usage,
+  now = Date.now(),
+): LauncherApp[] {
   const out: LauncherApp[] = [];
   const skip = (a: LauncherApp) => pins.some((p) => p.key === a.key) || out.some((o) => o.key === a.key);
+  if (usage && Object.keys(usage).length > 0) {
+    const ranked = new Map<string, { app: LauncherApp; score: number }>();
+    const add = (a: LauncherApp, score: number) => {
+      const cur = ranked.get(a.key);
+      if (!cur || score > cur.score) ranked.set(a.key, { app: a, score });
+    };
+    for (const [exe, entry] of Object.entries(usage)) {
+      const hit = apps.find((a) => sameApp(a.name, exe));
+      if (hit) add(hit, frecencyScore(entry, now));
+    }
+    launched.forEach((a, i) => add(a, (ranked.get(a.key)?.score ?? 0) + 0.5 / (i + 1)));
+    for (const [exe] of Object.entries(seen).sort((a, b) => b[1] - a[1])) {
+      const hit = apps.find((a) => sameApp(a.name, exe));
+      if (hit && !ranked.has(hit.key)) add(hit, 0.25);
+    }
+    for (const { app } of [...ranked.values()].sort((a, b) => b.score - a.score)) {
+      if (out.length >= 3) break;
+      if (!skip(app)) out.push(app);
+    }
+    return out;
+  }
   const byTime = Object.entries(seen).sort((a, b) => b[1] - a[1]);
   const candidates = [...launched, ...byTime.map(([exe]) => apps.find((a) => sameApp(a.name, exe))).filter((a): a is LauncherApp => !!a)];
   for (const a of candidates) {
@@ -432,7 +494,29 @@ export function Dock() {
   const [dragging, setDragging] = useState(false);
   const [launched, setLaunched] = useState<LauncherApp[]>([]);
   const [seen, setSeen] = useState<Seen>(loadSeen);
+  const [usage, setUsage] = useState<Usage>(loadUsage);
   const lastExes = useRef<string[] | null>(null);
+  const lastActiveExe = useRef<string>("");
+  // Smart dodge: hide smoothly whenever a window overlaps the bottom Dock strip
+  // (maximized or dragged down), and stay permanently visible on the Desktop.
+  const [overlapped, setOverlapped] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const check = () => {
+      if (document.hidden) return;
+      invoke<boolean>("dock_overlapped")
+        .then((v) => {
+          if (live) setOverlapped(v);
+        })
+        .catch(() => {});
+    };
+    check();
+    const timer = setInterval(check, 450);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [windows]);
   // Icons of the programs kept by their path.
   const [pathIcons, setPathIcons] = useState<Record<string, string>>({});
   const asked = useRef(new Set<string>());
@@ -506,6 +590,19 @@ export function Dock() {
     const before = lastExes.current ?? exes;
     lastExes.current = exes;
     if (exes.length === 0) return;
+    const activeExe = windows.find((w) => w.active)?.exe ?? "";
+    if (activeExe && activeExe !== lastActiveExe.current) {
+      lastActiveExe.current = activeExe;
+      setUsage((prev) => {
+        const next = recordUse(prev, activeExe, Date.now(), 1);
+        try {
+          localStorage.setItem(USAGE_KEY, JSON.stringify(next));
+        } catch {
+          /* storage blocked */
+        }
+        return next;
+      });
+    }
     setSeen((prev) => {
       const kept = markOpened(prev, before, exes, Date.now());
       try {
@@ -559,7 +656,7 @@ export function Dock() {
           windows: claim(p),
         });
     }
-    const recent: Tile[] = recentApps(apps, launched, seen, pins)
+    const recent: Tile[] = recentApps(apps, launched, seen, pins, usage)
       .filter((a) => !names.some((n) => isPath(n) && sameApp(stemOf(n), squash(a.name))))
       .map((a) => ({
         key: `recent:${a.key}`,
@@ -587,11 +684,12 @@ export function Dock() {
       rest.set(w.app, t);
     }
     return { pins: out, running: [...rest.values()].slice(0, 12), recent };
-  }, [apps, names, windows, launched, seen, pathIcons]);
+  }, [apps, names, windows, launched, seen, usage, pathIcons]);
   // Parked: hidden and done sliding. Only then does the click area shrink
   // to the edge, so the slide is never cut off.
   const [parked, setParked] = useState(false);
-  const shown = !away && (!settings.widgets.dockAutoHide || hot || recentUse || !!hover || !!menu || !!tray || dragging || dropping);
+  const autoHide = settings.widgets.dockAutoHide || (settings.widgets.hideTaskbar && overlapped);
+  const shown = !away && (!autoHide || hot || recentUse || !!hover || !!menu || !!tray || dragging || dropping);
   const base = fitSize(tiles.pins.length + tiles.running.length + tiles.recent.length, ROOM, SIZES[settings.widgets.dockSize] ?? BASE);
   // A new size at rest: the pointer value is touched so every icon
   // measures again and springs to it.
@@ -657,7 +755,7 @@ export function Dock() {
       const pad = 8;
       const rects: number[][] = [[pill.left - pad, pill.top - pad, pill.width + pad * 2, pill.height + pad * 2, radius + pad]];
       // The edge under it stays live, so resting there keeps it up.
-      if (settings.widgets.dockAutoHide) rects.push([pill.left - pad, window.innerHeight - 3, pill.width + pad * 2, 3, 0]);
+      if (autoHide) rects.push([pill.left - pad, window.innerHeight - 3, pill.width + pad * 2, 3, 0]);
       if (dragging) rects.push([pill.left - pad, 0, pill.width + pad * 2, pill.top + radius, 0]);
       else if (hot) rects.push([pill.left - pad, pill.top - LIFT, pill.width + pad * 2, LIFT + radius, 0]);
       const pop = popRef.current;
@@ -690,7 +788,7 @@ export function Dock() {
       clearTimeout(later);
       cancelAnimationFrame(frame);
     };
-  }, [hover, menu, tray, hot, dragging, away, shown, parked, settings.widgets.dockAutoHide]);
+  }, [hover, menu, tray, hot, dragging, away, shown, parked, autoHide]);
 
   const hovered = !menu && !tray && hover ? all.find((t) => t.key === hover.key) : undefined;
   const menuTile = menu ? all.find((t) => t.key === menu.key) : undefined;
@@ -884,7 +982,7 @@ export function Dock() {
   return (
     <>
       {list}
-      {!away && settings.widgets.dockAutoHide && (
+      {!away && autoHide && (
         // The screen's bottom edge: touching it brings the Dock up and keeps
         // it there while the pointer rests on it.
         <div className="dock-trigger" onMouseEnter={() => setHot(true)} onMouseLeave={() => setHot(false)} onDragEnter={() => setHot(true)} />

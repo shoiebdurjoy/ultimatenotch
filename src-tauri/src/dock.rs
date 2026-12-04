@@ -219,6 +219,12 @@ pub async fn dock_windows() -> Vec<DockWindow> {
         .collect()
 }
 
+/// Whether any visible app window currently overlaps the Dock's bottom strip.
+#[tauri::command]
+pub fn dock_overlapped() -> bool {
+    crate::platform::dock_overlapped()
+}
+
 /// Brings a window forward, or minimizes it when it is in front.
 #[tauri::command]
 pub fn dock_focus(id: i64) -> Result<(), String> {

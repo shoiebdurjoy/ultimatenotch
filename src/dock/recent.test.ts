@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backgroundApps, fitSize, markOpened, recentApps, sameApp, withPin } from "./Dock";
+import { backgroundApps, fitSize, markOpened, recentApps, recordUse, sameApp, withPin } from "./Dock";
 import { monthCells } from "../desk/DeskWidget";
 
 const app = (name: string) => ({ key: name.toLowerCase(), name, icon: "" });
@@ -81,5 +81,17 @@ describe("sameApp", () => {
     expect(sameApp("Visual Studio Code", "code")).toBe(true);
     expect(sameApp("WordPad", "winword")).toBe(false);
     expect(sameApp("Microsoft Word", "winword")).toBe(true);
+  });
+});
+
+describe("frecency learning", () => {
+  it("learns frequently used apps and ranks them above one-off opens", () => {
+    const now = 1_700_000_000_000;
+    let usage = {};
+    for (let i = 0; i < 6; i++) usage = recordUse(usage, "discord", now - 60_000 * (6 - i));
+    for (let i = 0; i < 3; i++) usage = recordUse(usage, "spotify", now - 30_000 * (3 - i));
+    usage = recordUse(usage, "notepad", now);
+    const out = recentApps(apps, [], { notepad: now, steam: now - 10_000 }, [apps[0]], usage, now);
+    expect(out.map((a) => a.name)).toEqual(["Discord", "Spotify", "Notepad"]);
   });
 });

@@ -289,6 +289,7 @@ pub fn run() {
             dock::dock_open_path,
             bridge::bridge_open_extension,
             dock::dock_windows,
+            dock::dock_overlapped,
             dock::dock_focus,
             dock::dock_close_window,
             dock::dock_minimize_window,

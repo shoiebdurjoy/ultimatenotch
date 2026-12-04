@@ -204,3 +204,61 @@ pub fn window_icon_png(id: isize, size: u32) -> Option<Vec<u8>> {
         crate::shelf::encode_png(&crate::shelf::Rgba { width: size, height: size, pixels: rgba })
     }
 }
+
+/// Whether any visible, non-minimized app window on the primary monitor
+/// currently overlaps the Dock's bottom strip (maximized or dragged down over
+/// the bottom edge). Used for Smart Dock auto-hide (Intellihide / Dodge).
+pub fn dock_overlapped() -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, GetWindowRect, IsIconic, SM_CXSCREEN, SM_CYSCREEN};
+    let (sw, sh) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    if sw <= 0 || sh <= 0 {
+        return false;
+    }
+    let dock_top = sh - 76;
+    let dock_left = sw / 5;
+    let dock_right = sw - sw / 5;
+    let own = unsafe { GetCurrentProcessId() };
+    let mut handles: Vec<HWND> = Vec::new();
+    unsafe extern "system" fn add(hwnd: HWND, out: LPARAM) -> BOOL {
+        let list = unsafe { &mut *(out.0 as *mut Vec<HWND>) };
+        if listed(hwnd) {
+            list.push(hwnd);
+        }
+        true.into()
+    }
+    let _ = unsafe { EnumWindows(Some(add), LPARAM(&raw mut handles as isize)) };
+    for hwnd in handles {
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        if pid == 0 || pid == own {
+            continue;
+        }
+        if unsafe { IsIconic(hwnd).as_bool() } {
+            continue;
+        }
+        if let Some(exe) = exe_of(pid) {
+            let name = exe.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if matches!(
+                name.as_str(),
+                "applicationframehost" | "shellexperiencehost" | "searchhost" | "startmenuexperiencehost" | "textinputhost"
+            ) {
+                continue;
+            }
+        }
+        let mut r = RECT::default();
+        let ok = unsafe {
+            DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, (&raw mut r).cast(), size_of::<RECT>() as u32).is_ok()
+                || GetWindowRect(hwnd, &mut r).is_ok()
+        };
+        if !ok {
+            continue;
+        }
+        // Only windows overlapping the primary monitor's bottom Dock zone.
+        if r.right > dock_left && r.left < dock_right && r.bottom > dock_top && r.top < sh {
+            return true;
+        }
+    }
+    false
+}
