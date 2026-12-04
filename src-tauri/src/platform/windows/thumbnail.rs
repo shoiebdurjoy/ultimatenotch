@@ -247,16 +247,23 @@ fn round_opaque_square(mut image: Rgba) -> Rgba {
     image
 }
 
-/// Crops away oversized transparent margins when Windows centers a small
-/// legacy icon inside a large 256×256 canvas, keeping a square with ~4% margin.
+/// Crops away oversized transparent margins (and Windows' 1 px faint gray
+/// frame box around small legacy 32/48 px icons on a 256×256 canvas), keeping
+/// a crisp square with ~4% margin.
 fn trim_excess_padding(image: Rgba) -> Rgba {
     let (w, h) = (image.width as usize, image.height as usize);
     if w != h || w < 64 {
         return image;
     }
+    // On >=128 px canvases, ignore the outer 4 px ring when measuring content:
+    // Windows draws a faint 1 px border around the 256×256 frame for legacy
+    // 32/48 px icons (e.g. Mintty/Git Bash), which would otherwise hide the
+    // huge empty margin inside. Real full-size icons still span >=72% inside
+    // the inset region and are returned completely untouched.
+    let inset = if w >= 128 { 4 } else { 0 };
     let (mut min_x, mut min_y, mut max_x, mut max_y) = (w, h, 0usize, 0usize);
-    for y in 0..h {
-        for x in 0..w {
+    for y in inset..h - inset {
+        for x in inset..w - inset {
             if image.pixels[(y * w + x) * 4 + 3] > 16 {
                 min_x = min_x.min(x);
                 min_y = min_y.min(y);
@@ -276,11 +283,11 @@ fn trim_excess_padding(image: Rgba) -> Rgba {
         return image;
     }
     let pad = (content / 16).max(2);
-    let side = (content + pad * 2).min(w);
+    let side = (content + pad * 2).min(w - inset * 2);
     let cx = (min_x + max_x) / 2;
     let cy = (min_y + max_y) / 2;
-    let sx = cx.saturating_sub(side / 2).min(w - side);
-    let sy = cy.saturating_sub(side / 2).min(h - side);
+    let sx = cx.saturating_sub(side / 2).clamp(inset, w - inset - side);
+    let sy = cy.saturating_sub(side / 2).clamp(inset, h - inset - side);
     let mut out = Vec::with_capacity(side * side * 4);
     for y in sy..sy + side {
         let row = (y * w + sx) * 4;
@@ -364,6 +371,28 @@ mod tests {
         already_round.pixels[(64 + 1) * 4 + 3] = 0;
         let kept = round_opaque_square(already_round);
         assert_eq!(kept.pixels[3], 255, "already-transparent icon is untouched");
+    }
+
+    #[test]
+    fn crops_legacy_icon_inside_windows_256_frame_box() {
+        let w = 256usize;
+        let mut pixels = vec![0u8; w * w * 4];
+        // Windows 1 px gray frame around the 256×256 canvas.
+        for i in 0..w {
+            for (x, y) in [(i, 0), (i, w - 1), (0, i), (w - 1, i)] {
+                let idx = (y * w + x) * 4;
+                pixels[idx..idx + 4].copy_from_slice(&[120, 120, 120, 128]);
+            }
+        }
+        // Small 32×32 legacy icon centered inside.
+        for y in 112..144 {
+            for x in 112..144 {
+                let idx = (y * w + x) * 4;
+                pixels[idx..idx + 4].copy_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+        let cropped = trim_excess_padding(Rgba { width: 256, height: 256, pixels });
+        assert!(cropped.width <= 44, "expected tight crop around 32px icon, got {}", cropped.width);
     }
 
     /// Talks to the real Windows shell: run with `cargo test -- --ignored`.
