@@ -271,6 +271,43 @@ pub fn fixed_drives() -> Vec<std::path::PathBuf> {
         .collect()
 }
 
+/// Valid Windows `.lnk` files start with the 4-byte ShellLinkHeader size `0x0000004C`.
+fn is_valid_lnk_header(bytes: &[u8]) -> bool {
+    bytes.len() >= 4 && bytes[..4] == [0x4C, 0x00, 0x00, 0x00]
+}
+
+fn read_header(path: &std::path::Path) -> Option<[u8; 4]> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut buf = [0u8; 4];
+    let n = f.read(&mut buf).ok()?;
+    (n == 4).then_some(buf)
+}
+
+/// When a system-wide Start Menu shortcut in `ProgramData` is corrupted (e.g.
+/// zero-filled after an unexpected reboot), Windows' `shell:AppsFolder` shows a
+/// blank paper icon and refuses to launch it. Fall back to the user's own
+/// healthy Start Menu shortcut of the same name when present.
+fn healthy_shortcut_override(name: &str) -> Option<String> {
+    if name.contains(['\\', '/', ':']) {
+        return None;
+    }
+    let rel = format!(r"Microsoft\Windows\Start Menu\Programs\{name}.lnk");
+    let prog_data = std::path::PathBuf::from(std::env::var_os("ProgramData")?).join(&rel);
+    if !prog_data.is_file() {
+        return None;
+    }
+    // Only override when the system-wide shortcut is actually broken.
+    if read_header(&prog_data).is_some_and(|h| is_valid_lnk_header(&h)) {
+        return None;
+    }
+    let app_data = std::path::PathBuf::from(std::env::var_os("APPDATA")?).join(&rel);
+    if read_header(&app_data).is_some_and(|h| is_valid_lnk_header(&h)) {
+        return Some(app_data.to_string_lossy().into_owned());
+    }
+    None
+}
+
 /// Every app of the Applications folder, with the id that opens it.
 pub fn list_apps() -> Vec<LaunchApp> {
     // The shell wants a single-threaded apartment: a thread of its own.
@@ -299,6 +336,7 @@ pub fn list_apps() -> Vec<LaunchApp> {
                     display_name(&item, SIGDN_NORMALDISPLAY),
                     display_name(&item, SIGDN_PARENTRELATIVEPARSING),
                 ) {
+                    let id = healthy_shortcut_override(&name).unwrap_or(id);
                     apps.push(LaunchApp { name, id });
                 }
             }
@@ -307,4 +345,16 @@ pub fn list_apps() -> Vec<LaunchApp> {
     })
     .join()
     .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_lnk_header_magic() {
+        assert!(is_valid_lnk_header(&[0x4C, 0x00, 0x00, 0x00, 0x01]));
+        assert!(!is_valid_lnk_header(&[0x00, 0x00, 0x00, 0x00]));
+        assert!(!is_valid_lnk_header(&[0x4C, 0x00]));
+    }
 }

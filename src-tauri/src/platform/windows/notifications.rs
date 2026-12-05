@@ -204,10 +204,16 @@ pub fn dismiss_notification(id: u32) {
     }
 }
 
-/// Opens the app that sent a notification, by its app user model id.
+/// Opens the app that sent a notification, by its app user model id or
+/// fallback shortcut path.
 pub fn launch_app(app_id: &str) -> Result<(), String> {
+    let target = if std::path::Path::new(app_id).is_absolute() {
+        app_id.to_owned()
+    } else {
+        format!("shell:AppsFolder\\{app_id}")
+    };
     std::process::Command::new("explorer.exe")
-        .arg(format!("shell:AppsFolder\\{app_id}"))
+        .arg(target)
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())

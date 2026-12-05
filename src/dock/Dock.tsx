@@ -338,6 +338,7 @@ function Icon({
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [tile.icon]);
   const [leaving, setLeaving] = useState(false);
   const drag = useRef<{ y: number; moved: boolean } | null>(null);
   const lift = useMotionValue(0);

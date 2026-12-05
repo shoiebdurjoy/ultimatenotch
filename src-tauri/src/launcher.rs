@@ -316,10 +316,12 @@ pub fn serve_icon(path: &str, responder: tauri::UriSchemeResponder) {
                 .ids
                 .get(&app_key)
                 .cloned()?;
-            platform::file_thumbnail(
-                std::path::Path::new(&format!("shell:AppsFolder\\{id}")),
-                size,
-            )
+            let target = if std::path::Path::new(&id).is_absolute() {
+                std::path::PathBuf::from(&id)
+            } else {
+                std::path::PathBuf::from(format!("shell:AppsFolder\\{id}"))
+            };
+            platform::file_thumbnail(&target, size)
         });
         responder.respond(png_response(png));
     });
